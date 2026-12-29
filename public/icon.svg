@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ravoGrad" x1="120" y1="96" x2="396" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00E5FF"/>
+      <stop offset="55%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#1E3A5F"/>
+    </linearGradient>
+    <radialGradient id="sparkGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#E6C26E" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0B1220"/>
+  <rect x="28" y="28" width="456" height="456" rx="92" fill="#0F1A2E" stroke="#00E5FF" stroke-opacity="0.28" stroke-width="5"/>
+  <circle cx="366" cy="146" r="68" fill="url(#sparkGlow)"/>
+  <path d="M148 380V132H272C328 132 364 164 364 214C364 252 338 282 296 293L370 380H298L234 302H206V380H148ZM206 250H264C292 250 306 237 306 216C306 195 292 182 264 182H206V250Z" fill="url(#ravoGrad)"/>
+  <path d="M366 106L376 136L406 146L376 156L366 186L356 156L326 146L356 136L366 106Z" fill="#E6C26E"/>
+</svg>

@@ -1,0 +1,10 @@
+{
+  "name": "Remix RAVO STUDIO",
+  "description": "Fábrica digital inteligente em português para criar, recuperar, programar, testar e entregar produtos digitais no Android e computador.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
