@@ -7,12 +7,15 @@ type ThemeMode = 'light' | 'dark';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  localOnlyMode: boolean;
+  apiUnavailable: boolean;
   capabilities: Capabilities | null;
   theme: ThemeMode;
   toggleTheme: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   loginDemo: () => Promise<void>;
+  enterLocalMode: (displayName?: string) => void;
   switchPlan: (plan: PlanTier) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
@@ -21,6 +24,37 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const THEME_KEY = 'ravo_theme';
 const USER_CACHE_KEY = 'ravo_studio_user_cache';
+const LOCAL_MODE_KEY = 'ravo_studio_local_mode';
+
+function isLocalModeSaved(): boolean {
+  try {
+    return localStorage.getItem(LOCAL_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setLocalModeSaved(enabled: boolean): void {
+  try {
+    if (enabled) {
+      localStorage.setItem(LOCAL_MODE_KEY, '1');
+    } else {
+      localStorage.removeItem(LOCAL_MODE_KEY);
+    }
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+function buildLocalUser(displayName?: string): User {
+  return {
+    id: 'local-device',
+    email: 'local@dispositivo',
+    name: displayName?.trim() || 'Criador Local',
+    plan: 'free',
+    createdAt: new Date().toISOString(),
+  };
+}
 
 function getCachedUser(): User | null {
   try {
@@ -44,7 +78,13 @@ function setCachedUser(u: User | null): void {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => (getStoredToken() ? getCachedUser() : null));
+  const [localOnlyMode, setLocalOnlyMode] = useState<boolean>(() => !getStoredToken() && isLocalModeSaved());
+  const [apiUnavailable, setApiUnavailable] = useState(false);
+  const [user, setUser] = useState<User | null>(() => {
+    if (getStoredToken()) return getCachedUser();
+    if (isLocalModeSaved()) return getCachedUser() ?? buildLocalUser();
+    return null;
+  });
   const [loading, setLoading] = useState(true);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -78,13 +118,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = useCallback(async () => {
     const token = getStoredToken();
     if (!token) {
-      setCachedUser(null);
-      setUser(null);
+      if (isLocalModeSaved()) {
+        const localUser = getCachedUser() ?? buildLocalUser();
+        setCachedUser(localUser);
+        setLocalOnlyMode(true);
+        setUser(localUser);
+      } else {
+        setLocalOnlyMode(false);
+        setCachedUser(null);
+        setUser(null);
+      }
       setLoading(false);
       return;
     }
     try {
       const me = await apiRequest<User>('/api/auth/me');
+      setLocalModeSaved(false);
+      setLocalOnlyMode(false);
+      setApiUnavailable(false);
       setCachedUser(me);
       setUser(me);
     } catch (err) {
@@ -93,6 +144,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCachedUser(null);
         setUser(null);
       } else {
+        if (err instanceof ApiError && err.status === 503) {
+          setApiUnavailable(true);
+        }
         const cached = getCachedUser();
         setUser(cached);
       }
@@ -104,9 +158,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshUser();
     void apiRequest<Capabilities>('/api/capabilities')
-      .then(setCapabilities)
-      .catch(() => {
-        // offline fallback display
+      .then((caps) => {
+        setApiUnavailable(false);
+        setCapabilities(caps);
+      })
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 503) {
+          setApiUnavailable(true);
+        } else if (err instanceof TypeError) {
+          setApiUnavailable(true);
+        }
       });
   }, [refreshUser]);
 
@@ -115,6 +176,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: { email, password },
     });
+    setLocalModeSaved(false);
+    setLocalOnlyMode(false);
     setStoredToken(res.token);
     setCachedUser(res.user);
     setUser(res.user);
@@ -125,6 +188,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       body: { name, email, password },
     });
+    setLocalModeSaved(false);
+    setLocalOnlyMode(false);
     setStoredToken(res.token);
     setCachedUser(res.user);
     setUser(res.user);
@@ -134,9 +199,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await apiRequest<{ token: string; user: User }>('/api/auth/demo', {
       method: 'POST',
     });
+    setLocalModeSaved(false);
+    setLocalOnlyMode(false);
     setStoredToken(res.token);
     setCachedUser(res.user);
     setUser(res.user);
+  }, []);
+
+  const enterLocalMode = useCallback((displayName?: string) => {
+    const localUser = buildLocalUser(displayName);
+    setStoredToken(null);
+    setLocalModeSaved(true);
+    setLocalOnlyMode(true);
+    setCachedUser(localUser);
+    setUser(localUser);
   }, []);
 
   const switchPlan = useCallback(async (plan: PlanTier) => {
@@ -153,6 +229,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     setStoredToken(null);
+    setLocalModeSaved(false);
+    setLocalOnlyMode(false);
     setCachedUser(null);
     setUser(null);
   }, []);
@@ -162,12 +240,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
+        localOnlyMode,
+        apiUnavailable,
         capabilities,
         theme,
         toggleTheme,
         login,
         register,
         loginDemo,
+        enterLocalMode,
         switchPlan,
         logout,
         refreshUser,

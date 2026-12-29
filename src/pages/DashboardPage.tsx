@@ -4,6 +4,7 @@ import {
   CloudDownload,
   FileText,
   FolderPlus,
+  Gamepad2,
   RefreshCw,
   Search,
   Trash2,
@@ -49,6 +50,7 @@ function isOfflineError(err: unknown): boolean {
 
 interface DashboardPageProps {
   onOpenProject: (projectId: string) => void;
+  onOpenGame?: () => void;
 }
 
 const TARGET_LABEL: Record<ProjectTarget, string> = {
@@ -65,8 +67,8 @@ const STATUS_LABEL: Record<ProjectSummary['status'], string> = {
   entregue: 'Entregue',
 };
 
-export function DashboardPage({ onOpenProject }: DashboardPageProps) {
-  const { user, capabilities } = useAuth();
+export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps) {
+  const { user, localOnlyMode, capabilities } = useAuth();
   const { notify, confirm } = useToast();
   const online = useOnlineStatus();
 
@@ -113,6 +115,15 @@ export function DashboardPage({ onOpenProject }: DashboardPageProps) {
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
+    if (localOnlyMode) {
+      if (user) {
+        setProjects(getCachedProjects(user.id));
+        refreshOfflineStats();
+      }
+      setUsingCache(true);
+      setLoading(false);
+      return;
+    }
     try {
       const list = await apiRequest<ProjectSummary[]>('/api/projects');
       setProjects(list);
@@ -136,16 +147,17 @@ export function DashboardPage({ onOpenProject }: DashboardPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [notify, refreshOfflineStats, user]);
+  }, [localOnlyMode, notify, refreshOfflineStats, user]);
 
   useEffect(() => {
     void loadProjects();
+    if (localOnlyMode) return;
     apiRequest<ProjectTemplateInfo[]>('/api/templates')
       .then((list) => setTemplates(list))
       .catch(() => {
         // silent offline fallback
       });
-  }, [loadProjects]);
+  }, [loadProjects, localOnlyMode]);
 
   const handleExportDossier = async () => {
     setExportingDossier(true);
@@ -383,6 +395,31 @@ export function DashboardPage({ onOpenProject }: DashboardPageProps) {
           </button>
         </div>
       </div>
+
+      {/* Direct Between Lives Launcher Card (especially helpful in standalone/Netlify local mode) */}
+      {onOpenGame ? (
+        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[#D4A373]/40 bg-[#141414] p-5 text-neutral-100 sm:flex-row sm:items-center">
+          <div className="space-y-1">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#D4A373]">
+              Between Lives · Universo CRAVIA AI
+            </p>
+            <h2 className="text-lg font-bold text-white">
+              Jogar diretamente no telemóvel (modo local offline)
+            </h2>
+            <p className="text-xs text-neutral-300">
+              Funciona sem servidor: níveis 1–100, facções, artes marciais, contratos Hunter, Link-OS e progresso guardado neste dispositivo.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenGame}
+            className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#D4A373] px-5 text-sm font-bold text-[#141414] transition hover:bg-[#e1b78d]"
+          >
+            <Gamepad2 className="h-4 w-4" />
+            Jogar Agora
+          </button>
+        </section>
+      ) : null}
 
       {/* Next Decision Card (Operational Trust: what needs action now) */}
       {!loading && projects.length > 0 ? (() => {

@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext.tsx';
 import { ENVIRONMENT_META, ENVIRONMENT_ORDER } from '../components/EnvironmentBadge.tsx';
 
 export function AuthPage() {
-  const { login, register, loginDemo, capabilities } = useAuth();
+  const { login, register, loginDemo, enterLocalMode, apiUnavailable, capabilities } = useAuth();
   const { notify } = useToast();
 
   const [tab, setTab] = useState<'login' | 'register'>('login');
@@ -33,12 +33,18 @@ export function AuthPage() {
   };
 
   const handleDemo = async () => {
+    if (apiUnavailable) {
+      enterLocalMode('Criador Local');
+      notify('success', 'Modo local ativo', 'A app está a correr diretamente no teu dispositivo.');
+      return;
+    }
     setSubmitting(true);
     try {
       await loginDemo();
       notify('success', 'Modo demonstração ativo', 'Entrou como demo@ravo.dev com projeto inicial.');
-    } catch (err) {
-      notify('error', 'Não foi possível entrar em demo', err instanceof Error ? err.message : undefined);
+    } catch {
+      enterLocalMode('Criador Local');
+      notify('info', 'Modo local ativo', 'Sem servidor neste alojamento — a usar armazenamento do dispositivo.');
     } finally {
       setSubmitting(false);
     }
@@ -140,6 +146,12 @@ export function AuthPage() {
         {/* Right auth card */}
         <div className="lg:col-span-5">
           <div className="rounded-2xl border border-[#00E5FF]/20 bg-[#0F1A2E]/92 p-6 shadow-2xl shadow-black/40 backdrop-blur-md sm:p-7">
+            {apiUnavailable ? (
+              <div className="mb-4 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+                Este alojamento funciona sem servidor de contas. Toca abaixo para abrir o RAVO STUDIO e jogar <strong>Between Lives</strong> diretamente no telemóvel.
+              </div>
+            ) : null}
+
             <button
               type="button"
               disabled={submitting}
@@ -147,10 +159,12 @@ export function AuthPage() {
               className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#00E5FF] px-4 py-3 text-sm font-bold text-[#0B1220] transition hover:bg-cyan-300 disabled:opacity-60"
             >
               <Play className="h-4 w-4" />
-              Entrar em 1 clique (Conta Demo)
+              {apiUnavailable ? 'Entrar no Modo Local (sem servidor)' : 'Entrar em 1 clique (Conta Demo)'}
             </button>
             <p className="mt-2 text-center text-xs text-slate-400">
-              demo@ravo.dev · Já inclui projeto de calculadora com testes reais
+              {apiUnavailable
+                ? 'Progresso e jogo Between Lives guardados localmente neste dispositivo'
+                : 'demo@ravo.dev · Já inclui projeto de calculadora com testes reais'}
             </p>
 
             <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
