@@ -27,6 +27,7 @@ import {
   EnvironmentIndicator,
   resolveEnvironment,
 } from '../EnvironmentBadge.tsx';
+import { AndroidApkSimulatorPanel } from '../AndroidApkSimulatorPanel.tsx';
 import type {
   BuildRecord,
   DeliveryPackage,
@@ -464,6 +465,9 @@ export function TabBuildsDelivery({
           </div>
         </section>
       </div>
+
+      {/* Android APK Build Simulator & Package Diagnostics */}
+      <AndroidApkSimulatorPanel projectId={projectId} projectName={projectName} />
 
       {/* Store Submission Readiness (.aab / .ipa) & EAS Config */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1A2E]">

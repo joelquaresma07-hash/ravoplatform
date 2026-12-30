@@ -12,6 +12,7 @@ import {
   ListChecks,
   Pencil,
   Plus,
+  Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
@@ -36,16 +37,17 @@ import {
   updateLocalTaskStatus,
   type LocalFileRecord,
 } from '../lib/localWorkspace.ts';
+import { AndroidApkSimulatorPanel } from './AndroidApkSimulatorPanel.tsx';
 import type { MemoryEntry, ProjectEnvironment, ProjectSummary, TaskItem, TaskStatus } from '../types.ts';
 
 interface LocalProjectWorkspaceProps {
   userId: string;
   initialProject: ProjectSummary;
-  initialTab?: 'files' | 'tasks' | 'notes';
+  initialTab?: 'files' | 'tasks' | 'notes' | 'apk';
   onBack: () => void;
 }
 
-type LocalTab = 'files' | 'tasks' | 'notes';
+type LocalTab = 'files' | 'tasks' | 'notes' | 'apk';
 
 function slugify(name: string): string {
   return (
@@ -413,7 +415,7 @@ export function LocalProjectWorkspace({
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-[#0F1A2E]">
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 sm:grid-cols-4 dark:border-slate-800 dark:bg-[#0F1A2E]">
         <button
           type="button"
           onClick={() => setTab('files')}
@@ -449,6 +451,18 @@ export function LocalProjectWorkspace({
         >
           <BookOpen className="h-4 w-4 shrink-0" />
           <span>Notas ({memories.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('apk')}
+          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition sm:text-sm ${
+            tab === 'apk'
+              ? 'bg-cyan-700 text-white dark:bg-[#00E5FF] dark:text-[#0B1220]'
+              : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-[#0B1220]'
+          }`}
+        >
+          <Smartphone className="h-4 w-4 shrink-0" />
+          <span>APK & Diagnóstico</span>
         </button>
       </div>
 
@@ -735,6 +749,14 @@ export function LocalProjectWorkspace({
             </div>
           )}
         </section>
+      ) : null}
+
+      {tab === 'apk' ? (
+        <AndroidApkSimulatorPanel
+          projectId={project.id}
+          projectName={project.name}
+          files={files.map((f) => ({ name: f.name, sizeBytes: f.sizeBytes }))}
+        />
       ) : null}
     </div>
   );

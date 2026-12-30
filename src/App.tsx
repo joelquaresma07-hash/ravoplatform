@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Layout, type AppRoute } from './components/Layout.tsx';
+import { NewProjectModal } from './components/NewProjectModal.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { I18nProvider } from './context/I18nContext.tsx';
 import { ToastProvider } from './context/ToastContext.tsx';
@@ -33,6 +34,7 @@ function AppShell() {
   const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
   const [search, setSearch] = useState<string>(() => window.location.search);
   const [pendingVoiceAction, setPendingVoiceAction] = useState<VoiceIntentResult | null>(null);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
 
   const navigate = useCallback((to: string) => {
     const current = `${window.location.pathname}${window.location.search}`;
@@ -57,14 +59,14 @@ function AppShell() {
   const handleVoiceAction = useCallback(
     (result: VoiceIntentResult) => {
       if (result.intent === 'criar_projeto') {
-        navigate('/');
+        setNewProjectOpen(true);
         return;
       }
       if (result.intent !== 'navegar') {
         setPendingVoiceAction(result);
       }
     },
-    [navigate],
+    [],
   );
 
   const consumeVoiceAction = useCallback(() => {
@@ -85,11 +87,17 @@ function AppShell() {
   }
 
   return (
-    <Layout route={route} onNavigate={navigate} onVoiceAction={handleVoiceAction}>
+    <Layout
+      route={route}
+      onNavigate={navigate}
+      onNewProject={() => setNewProjectOpen(true)}
+      onVoiceAction={handleVoiceAction}
+    >
       {route.name === 'dashboard' ? (
         <DashboardPage
           onOpenProject={(id) => navigate(`/projects/${encodeURIComponent(id)}`)}
           onNavigate={navigate}
+          onOpenNewProject={() => setNewProjectOpen(true)}
         />
       ) : null}
 
@@ -137,6 +145,12 @@ function AppShell() {
           onConsumeVoiceAction={consumeVoiceAction}
         />
       ) : null}
+
+      <NewProjectModal
+        open={newProjectOpen}
+        onClose={() => setNewProjectOpen(false)}
+        onCreated={(id) => navigate(`/projects/${encodeURIComponent(id)}`)}
+      />
     </Layout>
   );
 }

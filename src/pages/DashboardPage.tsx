@@ -11,8 +11,6 @@ import {
   Search,
   Trash2,
   WifiOff,
-  Wrench,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
@@ -47,9 +45,6 @@ import type {
   ProjectEnvironment,
   ProjectSummary,
   ProjectTarget,
-  ProjectTemplateId,
-  ProjectTemplateInfo,
-  WorkMode,
 } from '../types.ts';
 
 function isOfflineError(err: unknown): boolean {
@@ -62,6 +57,7 @@ function isOfflineError(err: unknown): boolean {
 
 interface DashboardPageProps {
   onOpenProject: (projectId: string) => void;
+  onOpenNewProject: () => void;
   onNavigate?: (to: string) => void;
 }
 
@@ -79,7 +75,7 @@ const STATUS_LABEL: Record<ProjectSummary['status'], string> = {
   entregue: 'Entregue',
 };
 
-export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps) {
+export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: DashboardPageProps) {
   const { user, localOnlyMode, capabilities } = useAuth();
   const { notify, confirm } = useToast();
   const online = useOnlineStatus();
@@ -104,19 +100,7 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
   );
   const [query, setQuery] = useState('');
   const [envFilter, setEnvFilter] = useState<'all' | ProjectEnvironment>('all');
-  const [showCreate, setShowCreate] = useState(false);
-
-  const [templates, setTemplates] = useState<ProjectTemplateInfo[]>([]);
-  const [templateId, setTemplateId] = useState<ProjectTemplateId>('pwa');
   const [exportingDossier, setExportingDossier] = useState(false);
-
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [mode, setMode] = useState<WorkMode>('automatico');
-  const [target, setTarget] = useState<ProjectTarget>('web');
-  const [environment, setEnvironment] = useState<ProjectEnvironment>('desenvolvimento');
-  const [isRescue, setIsRescue] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
   const [tourSignal, setTourSignal] = useState(0);
 
@@ -165,13 +149,7 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
 
   useEffect(() => {
     void loadProjects();
-    if (localOnlyMode) return;
-    apiRequest<ProjectTemplateInfo[]>('/api/templates')
-      .then((list) => setTemplates(list))
-      .catch(() => {
-        // silent offline fallback
-      });
-  }, [loadProjects, localOnlyMode]);
+  }, [loadProjects]);
 
   const handleExportDossier = async () => {
     if (localOnlyMode) {
@@ -273,57 +251,6 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
       );
     } finally {
       setSyncing(false);
-    }
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (localOnlyMode) {
-      if (!user) return;
-      const created = createLocalProject(user.id, {
-        name,
-        description,
-        mode,
-        target,
-        environment,
-        isRescue,
-      });
-      notify('success', 'Projeto criado neste dispositivo', `"${created.name}" está pronto para receber ficheiros, tarefas e notas.`);
-      setShowCreate(false);
-      setName('');
-      setDescription('');
-      setEnvironment('desenvolvimento');
-      setIsRescue(false);
-      setTemplateId('pwa');
-      onOpenProject(created.id);
-      return;
-    }
-    setCreating(true);
-    try {
-      const created = await apiRequest<ProjectSummary>('/api/projects', {
-        method: 'POST',
-        body: {
-          name,
-          description,
-          mode,
-          target,
-          environment,
-          status: isRescue ? 'em_recuperacao' : 'ativo',
-          templateId,
-        },
-      });
-      notify('success', 'Projeto criado', `"${created.name}" está pronto no workspace.`);
-      setShowCreate(false);
-      setName('');
-      setDescription('');
-      setEnvironment('desenvolvimento');
-      setIsRescue(false);
-      setTemplateId('pwa');
-      onOpenProject(created.id);
-    } catch (err) {
-      notify('error', 'Não foi possível criar', err instanceof Error ? err.message : undefined);
-    } finally {
-      setCreating(false);
     }
   };
 
@@ -509,11 +436,11 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
         <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <button
             type="button"
-            onClick={() => setShowCreate(true)}
+            onClick={onOpenNewProject}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#00E5FF] px-4 text-sm font-bold text-[#0B1220] transition hover:bg-cyan-300"
           >
             <FolderPlus className="h-4 w-4 shrink-0" />
-            Criar Projeto
+            Novo Projeto
           </button>
 
           <button
@@ -584,7 +511,7 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
         totalFiles={totalFiles}
         totalTasks={totalTasks}
         openTourSignal={tourSignal}
-        onCreateProject={() => setShowCreate(true)}
+        onCreateProject={onOpenNewProject}
         onImportFile={() => backupInputRef.current?.click()}
         onExportBackup={localOnlyMode ? handleExportAllJson : () => void handleExportDossier()}
         onNavigate={onNavigate}
@@ -742,7 +669,7 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => setShowCreate(true)}
+              onClick={onOpenNewProject}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-700 px-5 text-sm font-bold text-white hover:bg-cyan-800 dark:bg-[#00E5FF] dark:text-[#0B1220] dark:hover:bg-cyan-300"
             >
               <FolderPlus className="h-4 w-4" />
@@ -819,181 +746,6 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
           })}
         </div>
       )}
-
-      {/* Create Project Modal */}
-      {showCreate ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg rounded-t-2xl border border-slate-200 bg-white p-6 shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-[#0F1A2E]">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold">Criar Novo Projeto</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={(e) => void handleCreate(e)} className="mt-4 space-y-4">
-              {templates.length > 0 ? (
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Template inicial (com código e testes reais)
-                  </label>
-                  <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                    {templates.map((tpl) => {
-                      const active = templateId === tpl.id;
-                      return (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          onClick={() => {
-                            setTemplateId(tpl.id);
-                            setTarget(tpl.target);
-                          }}
-                          className={`rounded-xl border p-2.5 text-left text-xs transition ${
-                            active
-                              ? 'border-cyan-600 bg-cyan-50/80 dark:border-[#00E5FF] dark:bg-[#00E5FF]/12'
-                              : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-slate-800 dark:bg-[#0B1220]'
-                          }`}
-                        >
-                          <p className="font-bold text-slate-900 dark:text-white">{tpl.name}</p>
-                          <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
-                            {tpl.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Nome do projeto
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex.: App de Gestão Clínica"
-                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Objetivo ou contexto
-                </label>
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Descreva o produto que pretende construir ou recuperar..."
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3.5 text-sm outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Modo de autonomia
-                  </label>
-                  <select
-                    value={mode}
-                    onChange={(e) => setMode(e.target.value as WorkMode)}
-                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950"
-                  >
-                    <option value="automatico">Automático (executa e testa)</option>
-                    <option value="supervisionado">Supervisionado (pede aprovação)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Target principal
-                  </label>
-                  <select
-                    value={target}
-                    onChange={(e) => setTarget(e.target.value as ProjectTarget)}
-                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-cyan-600 dark:border-slate-700 dark:bg-[#0B1220] dark:focus:border-[#00E5FF]"
-                  >
-                    <option value="web">Web App / PWA</option>
-                    <option value="node">Node.js / API</option>
-                    <option value="python">Python Script</option>
-                    <option value="unity">Unity / Game Lab</option>
-                    <option value="android">Android / Mobile</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Ambiente inicial
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {ENVIRONMENT_ORDER.map((envId) => {
-                    const meta = ENVIRONMENT_META[envId];
-                    const active = environment === envId;
-                    return (
-                      <button
-                        key={envId}
-                        type="button"
-                        onClick={() => setEnvironment(envId)}
-                        className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition ${
-                          active
-                            ? meta.activeButtonClass
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0B1220] dark:text-slate-300'
-                        }`}
-                      >
-                        <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} aria-hidden="true" />
-                        <span>{meta.short}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm dark:border-slate-800 dark:bg-[#0B1220]">
-                <input
-                  type="checkbox"
-                  checked={isRescue}
-                  onChange={(e) => setIsRescue(e.target.checked)}
-                  className="h-4 w-4 accent-[#00E5FF]"
-                />
-                <Wrench className="h-4 w-4 text-cyan-700 dark:text-[#00E5FF]" />
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Marcar como Recuperação de Projeto existente (Project Rescue)
-                </span>
-              </label>
-
-              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="min-h-11 rounded-xl bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-60 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
-                >
-                  {creating ? 'A criar...' : 'Criar e Abrir Studio'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

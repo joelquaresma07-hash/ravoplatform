@@ -6,6 +6,7 @@ import {
   Compass,
   DollarSign,
   FolderKanban,
+  FolderPlus,
   Globe,
   LogOut,
   MessageSquare,
@@ -37,6 +38,7 @@ export type AppRoute =
 interface LayoutProps {
   route: AppRoute;
   onNavigate: (to: string) => void;
+  onNewProject?: () => void;
   onVoiceAction?: (result: VoiceIntentResult) => void;
   children: React.ReactNode;
 }
@@ -52,7 +54,7 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
-export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutProps) {
+export function Layout({ route, onNavigate, onNewProject, onVoiceAction, children }: LayoutProps) {
   const { user, localOnlyMode, theme, toggleTheme, logout } = useAuth();
   const { locale, toggleLocale, t } = useI18n();
   const { notify, focusMode, toggleFocusMode } = useToast();
@@ -252,8 +254,21 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
             })}
           </nav>
 
-          {/* Right: Voice + PWA + Theme + Account */}
+          {/* Right: New Project + Voice + PWA + Theme + Account */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {onNewProject ? (
+              <button
+                type="button"
+                onClick={onNewProject}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg bg-cyan-700 px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-cyan-800 dark:bg-[#00E5FF] dark:text-[#0B1220] dark:hover:bg-cyan-300"
+                title="Criar Novo Projeto com templates rápidos"
+              >
+                <FolderPlus className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Novo Projeto</span>
+                <span className="sm:hidden">Novo</span>
+              </button>
+            ) : null}
+
             <button
               type="button"
               onClick={() => setVoiceOpen(true)}
