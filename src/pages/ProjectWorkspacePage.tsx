@@ -41,6 +41,7 @@ import {
   OFFLINE_SYNC_EVENT,
   exportMemoriesOfflineJson,
   getCachedProjectDetail,
+  getCachedProjects,
   getCachedTasks,
   getProjectPendingSyncCount,
   mergeMemoriesWithPendingQueue,
@@ -48,6 +49,8 @@ import {
   saveOfflineProjectDetail,
   syncPendingMemories,
 } from '../lib/offlineMemory.ts';
+import { isLocalProjectId } from '../lib/localWorkspace.ts';
+import { LocalProjectWorkspace } from '../components/LocalProjectWorkspace.tsx';
 
 function isOfflineError(err: unknown): boolean {
   return (
@@ -103,9 +106,10 @@ export function ProjectWorkspacePage({
   voiceAction,
   onConsumeVoiceAction,
 }: ProjectWorkspacePageProps) {
-  const { user } = useAuth();
+  const { user, localOnlyMode } = useAuth();
   const { notify } = useToast();
   const online = useOnlineStatus();
+  const isLocal = localOnlyMode || isLocalProjectId(projectId);
   const [usingCache, setUsingCache] = useState(false);
   const [preparingOffline, setPreparingOffline] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -133,6 +137,19 @@ export function ProjectWorkspacePage({
 
   const loadProject = useCallback(async () => {
     setLoading(true);
+    if (isLocal) {
+      if (user) {
+        const localMatch =
+          getCachedProjects(user.id).find((p) => p.id === projectId) ??
+          getCachedProjectDetail(user.id, projectId);
+        setProject(localMatch ?? null);
+        setUsingCache(true);
+      } else {
+        setProject(null);
+      }
+      setLoading(false);
+      return;
+    }
     try {
       const data = await apiRequest<ProjectSummary>(`/api/projects/${projectId}`);
       setProject(data);
@@ -160,7 +177,7 @@ export function ProjectWorkspacePage({
     } finally {
       setLoading(false);
     }
-  }, [notify, projectId, refreshPendingCount, user]);
+  }, [isLocal, notify, projectId, refreshPendingCount, user]);
 
   useEffect(() => {
     void loadProject();
@@ -352,6 +369,16 @@ export function ProjectWorkspacePage({
           Voltar aos Projetos
         </button>
       </div>
+    );
+  }
+
+  if (isLocal && user) {
+    return (
+      <LocalProjectWorkspace
+        userId={user.id}
+        initialProject={project}
+        onBack={onBack}
+      />
     );
   }
 
