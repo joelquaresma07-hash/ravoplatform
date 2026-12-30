@@ -9,14 +9,17 @@ import type {
   WorkMode,
 } from '../types.ts';
 import { getCachedProjects, saveOfflineProjects } from './offlineMemory.ts';
+import { deleteLocalFileBlob, getLocalFileBlob, putLocalFileBlob } from './localBlobStore.ts';
 
 export const LOCAL_PROJECT_PREFIX = 'local-';
 const LOCAL_WORKSPACE_PREFIX = 'ravo_local_ws_v1';
 const GUIDE_DISMISSED_KEY = 'ravo_intro_guide_collapsed';
 
 export interface LocalFileRecord extends ImportedFile {
-  /** Small text content or base64 data URL when stored locally */
+  /** Small text content or base64 data URL fallback when stored locally */
   rawDataUrl?: string;
+  /** True when the exact original binary file is stored in IndexedDB */
+  hasBlob?: boolean;
 }
 
 export interface LocalProjectBundle {
@@ -143,6 +146,12 @@ export function updateLocalProject(
 }
 
 export function deleteLocalProject(userId: string, projectId: string): void {
+  const existingFiles = getLocalFiles(userId, projectId);
+  for (const f of existingFiles) {
+    if (f.hasBlob) {
+      void deleteLocalFileBlob(f.id);
+    }
+  }
   const next = getCachedProjects(userId).filter((p) => p.id !== projectId);
   saveOfflineProjects(userId, next);
   try {
@@ -318,33 +327,41 @@ export async function importDeviceFileToLocalProject(
   let truncated = false;
   let summary = `${kind.toUpperCase()} · ${formatBytes(file.size)}`;
 
+  const fileId = makeId('file');
+  const hasBlob = await putLocalFileBlob(fileId, file);
+
   if (kind === 'text' || kind === 'code') {
     const raw = await file.text();
     if (raw.length > MAX_TEXT_STORAGE_CHARS) {
       extractedText = raw.slice(0, MAX_TEXT_STORAGE_CHARS);
-      truncated = true;
-      summary = `${kind.toUpperCase()} · ${formatBytes(file.size)} (guardados os primeiros ${MAX_TEXT_STORAGE_CHARS.toLocaleString('pt-PT')} caracteres)`;
+      truncated = !hasBlob;
+      summary = `${kind.toUpperCase()} · ${formatBytes(file.size)}${hasBlob ? ' · Ficheiro original guardado' : ' (resumo guardado localmente)'}`;
     } else {
       extractedText = raw;
       const lines = raw.split(/\r?\n/).length;
       summary = `${kind.toUpperCase()} · ${lines} linha(s) · ${formatBytes(file.size)}`;
     }
   } else if (kind === 'image') {
-    if (file.size <= MAX_IMAGE_DATAURL_BYTES) {
+    if (hasBlob) {
+      summary = `Imagem original guardada · ${formatBytes(file.size)}`;
+    } else if (file.size <= MAX_IMAGE_DATAURL_BYTES) {
       rawDataUrl = await readAsDataUrl(file);
       summary = `Imagem guardada localmente · ${formatBytes(file.size)}`;
     } else {
       truncated = true;
-      summary = `Imagem registada (${formatBytes(file.size)}). Pré-visualização não guardada para poupar espaço no dispositivo.`;
+      summary = `Imagem registada (${formatBytes(file.size)}). Sem espaço para guardar a cópia completa.`;
     }
+  } else if (hasBlob) {
+    extractedText = `Ficheiro original "${file.name}" (${formatBytes(file.size)}) guardado integralmente neste dispositivo.\n\nToca em Descarregar para recuperar o ficheiro exato. Para extrair texto automaticamente de PDF/DOCX/ZIP, liga o servidor online do RAVO STUDIO.`;
+    summary = `${kind.toUpperCase()} original guardado · ${formatBytes(file.size)}`;
   } else {
-    // PDF, DOCX, ZIP or other binary stored on phone
-    extractedText = `Ficheiro "${file.name}" (${formatBytes(file.size)}, tipo: ${file.type || 'binário'}) anexado a partir do armazenamento do dispositivo.\n\nPara extração automática de texto/código de ficheiros PDF, DOCX ou ZIP, liga o servidor online do RAVO STUDIO.`;
-    summary = `${kind.toUpperCase()} registado · ${formatBytes(file.size)} (guardado no projeto local)`;
+    // Fallback if IndexedDB is blocked (e.g. strict private browsing)
+    extractedText = `Ficheiro "${file.name}" (${formatBytes(file.size)}, tipo: ${file.type || 'binário'}) anexado como registo. Este navegador restringiu o armazenamento binário local.`;
+    summary = `${kind.toUpperCase()} registado · ${formatBytes(file.size)} (apenas metadados)`;
   }
 
   const record: LocalFileRecord = {
-    id: makeId('file'),
+    id: fileId,
     projectId,
     name: file.name,
     kind,
@@ -353,6 +370,7 @@ export async function importDeviceFileToLocalProject(
     extractedText,
     summary,
     rawDataUrl,
+    hasBlob,
     createdAt: now,
   };
 
@@ -374,7 +392,39 @@ export async function importDeviceFileToLocalProject(
   return { record, truncated, storageFull };
 }
 
+export async function downloadLocalFileRecord(file: LocalFileRecord): Promise<boolean> {
+  if (file.hasBlob) {
+    const blob = await getLocalFileBlob(file.id);
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return true;
+    }
+  }
+  if (file.rawDataUrl) {
+    const a = document.createElement('a');
+    a.href = file.rawDataUrl;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
+  }
+  triggerTextDownload(file.name, file.extractedText || file.summary, 'text/plain;charset=utf-8');
+  return false;
+}
+
 export function deleteLocalFile(userId: string, projectId: string, fileId: string): LocalFileRecord[] {
+  const existing = getLocalFiles(userId, projectId).find((f) => f.id === fileId);
+  if (existing?.hasBlob) {
+    void deleteLocalFileBlob(fileId);
+  }
   const next = getLocalFiles(userId, projectId).filter((f) => f.id !== fileId);
   saveLocalFiles(userId, projectId, next);
   return next;

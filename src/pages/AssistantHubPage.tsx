@@ -90,12 +90,22 @@ function resolveInitialTab(localOnlyMode: boolean): 'chat' | 'planner' | 'transl
   return localOnlyMode ? 'planner' : 'chat';
 }
 
-export function AssistantHubPage() {
+interface AssistantHubPageProps {
+  tabParam?: 'chat' | 'planner' | 'translator' | null;
+}
+
+export function AssistantHubPage({ tabParam = null }: AssistantHubPageProps) {
   const { user, localOnlyMode } = useAuth();
   const { notify } = useToast();
-  const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'translator'>(() =>
-    resolveInitialTab(localOnlyMode),
+  const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'translator'>(
+    () => tabParam ?? resolveInitialTab(localOnlyMode),
   );
+
+  useEffect(() => {
+    if (tabParam) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
 

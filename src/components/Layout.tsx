@@ -53,7 +53,7 @@ interface SpeechRecognitionInstance {
 }
 
 export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutProps) {
-  const { user, theme, toggleTheme, logout } = useAuth();
+  const { user, localOnlyMode, theme, toggleTheme, logout } = useAuth();
   const { locale, toggleLocale, t } = useI18n();
   const { notify, focusMode, toggleFocusMode } = useToast();
 
@@ -64,20 +64,22 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
   const [voiceResult, setVoiceResult] = useState<VoiceIntentResult | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
-  const navItems: Array<{
+  const allNavItems: Array<{
     key: AppRoute['name'];
     path: string;
     label: string;
     mobileLabel: string;
+    serverOnly?: boolean;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { key: 'dashboard', path: '/', label: t('nav.projects'), mobileLabel: t('nav.projectsShort'), icon: FolderKanban },
     { key: 'assistant', path: '/assistant', label: t('nav.assistant'), mobileLabel: t('nav.assistantShort'), icon: MessageSquare },
     { key: 'roadmap', path: '/roadmap', label: t('nav.roadmap'), mobileLabel: t('nav.roadmapShort'), icon: Compass },
-    { key: 'usage', path: '/usage', label: t('nav.usage'), mobileLabel: t('nav.usageShort'), icon: Activity },
-    { key: 'security', path: '/security', label: t('nav.security'), mobileLabel: t('nav.securityShort'), icon: Shield },
-    { key: 'costs', path: '/costs', label: t('nav.costs'), mobileLabel: t('nav.costsShort'), icon: DollarSign },
+    { key: 'usage', path: '/usage', label: t('nav.usage'), mobileLabel: t('nav.usageShort'), serverOnly: true, icon: Activity },
+    { key: 'security', path: '/security', label: t('nav.security'), mobileLabel: t('nav.securityShort'), serverOnly: true, icon: Shield },
+    { key: 'costs', path: '/costs', label: t('nav.costs'), mobileLabel: t('nav.costsShort'), serverOnly: true, icon: DollarSign },
   ];
+  const navItems = localOnlyMode ? allNavItems.filter((item) => !item.serverOnly) : allNavItems;
 
   useEffect(() => {
     return () => {
@@ -144,6 +146,32 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
     e?.preventDefault();
     const cmd = (preset ?? transcript).trim();
     if (!cmd) return;
+
+    if (localOnlyMode) {
+      const lower = cmd.toLowerCase();
+      let target = '/';
+      let replyPt = 'A voltar ao início onde podes criar projetos ou carregar ficheiros.';
+      if (lower.includes('gloss') || lower.includes('traduz') || lower.includes('dicion')) {
+        target = '/assistant?tab=translator';
+        replyPt = 'A abrir o Glossário Técnico Offline.';
+      } else if (lower.includes('plane') || lower.includes('solu') || lower.includes('assist')) {
+        target = '/assistant?tab=planner';
+        replyPt = 'A abrir o Planeador Multi-Solução.';
+      } else if (lower.includes('road') || lower.includes('mapa') || lower.includes('estado') || lower.includes('capacidade')) {
+        target = '/roadmap';
+        replyPt = 'A abrir o Estado Real e Mapa de Capacidades.';
+      }
+      const localResult: VoiceIntentResult = {
+        intent: 'navegar',
+        argument: target,
+        replyPt,
+      };
+      setVoiceResult(localResult);
+      onNavigate(target);
+      notify('success', 'RAVO VOICE', replyPt);
+      return;
+    }
+
     setVoiceLoading(true);
     try {
       const result = await apiRequest<VoiceIntentResult>('/api/voice/interpret', {
@@ -156,6 +184,9 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
         if (arg.includes('consumo') || arg.includes('usage')) onNavigate('/usage');
         else if (arg.includes('segur') || arg.includes('shield')) onNavigate('/security');
         else if (arg.includes('custo')) onNavigate('/costs');
+        else if (arg.includes('assist') || arg.includes('plane')) onNavigate('/assistant?tab=planner');
+        else if (arg.includes('gloss') || arg.includes('traduz')) onNavigate('/assistant?tab=translator');
+        else if (arg.includes('road') || arg.includes('mapa')) onNavigate('/roadmap');
         else onNavigate('/');
       }
       onVoiceAction?.(result);
@@ -295,8 +326,8 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
                 onNavigate('/');
               }}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-rose-950/60 dark:hover:text-rose-300"
-              aria-label={t('action.logout')}
-              title={t('action.logout')}
+              aria-label={localOnlyMode ? 'Voltar ao ecrã inicial' : t('action.logout')}
+              title={localOnlyMode ? 'Voltar ao ecrã inicial' : t('action.logout')}
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -312,7 +343,7 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
         aria-label="Navegação móvel"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur-md dark:border-slate-800 dark:bg-[#0F1A2E]/95 md:hidden"
       >
-        <div className="grid grid-cols-6 gap-0.5 px-1.5 py-1.5">
+        <div className={`grid gap-1 px-2 py-1.5 ${localOnlyMode ? 'grid-cols-3' : 'grid-cols-6'}`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const active =
@@ -323,7 +354,7 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
                 key={item.key}
                 type="button"
                 onClick={() => onNavigate(item.path)}
-                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-medium transition ${
+                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium transition ${
                   active
                     ? 'bg-cyan-50 text-cyan-900 dark:bg-[#00E5FF]/12 dark:text-[#00E5FF]'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-[#F1F5F9]'
@@ -372,12 +403,20 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
             </div>
 
             <div className="mt-4 flex flex-wrap gap-1.5">
-              {[
-                'Criar calculadora que soma dois números',
-                'Correr testes agora',
-                'Gerar build do projeto',
-                'Abrir página de custos',
-              ].map((preset) => (
+              {(localOnlyMode
+                ? [
+                    'Abrir Planeador Multi-Solução',
+                    'Abrir Glossário Offline',
+                    'Ver Mapa de Capacidades',
+                    'Voltar aos Projetos',
+                  ]
+                : [
+                    'Criar calculadora que soma dois números',
+                    'Correr testes agora',
+                    'Gerar build do projeto',
+                    'Abrir página de custos',
+                  ]
+              ).map((preset) => (
                 <button
                   key={preset}
                   type="button"
@@ -385,7 +424,7 @@ export function Layout({ route, onNavigate, onVoiceAction, children }: LayoutPro
                     setTranscript(preset);
                     void submitVoiceCommand(undefined, preset);
                   }}
-                  className="min-h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                  className="min-h-9 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 >
                   {preset}
                 </button>

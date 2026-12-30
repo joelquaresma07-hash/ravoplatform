@@ -31,6 +31,7 @@ function parseRoute(rawPath: string): AppRoute {
 function AppShell() {
   const { user, loading, localOnlyMode } = useAuth();
   const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
+  const [search, setSearch] = useState<string>(() => window.location.search);
   const [pendingVoiceAction, setPendingVoiceAction] = useState<VoiceIntentResult | null>(null);
 
   const navigate = useCallback((to: string) => {
@@ -38,12 +39,15 @@ function AppShell() {
     if (current !== to) {
       window.history.pushState({}, '', to);
     }
+    const qIdx = to.indexOf('?');
+    setSearch(qIdx >= 0 ? to.slice(qIdx) : '');
     setRoute(parseRoute(to));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
+      setSearch(window.location.search);
       setRoute(parseRoute(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
@@ -89,7 +93,14 @@ function AppShell() {
         />
       ) : null}
 
-      {route.name === 'assistant' ? <AssistantHubPage /> : null}
+      {route.name === 'assistant' ? (
+        <AssistantHubPage
+          tabParam={(() => {
+            const p = new URLSearchParams(search).get('tab');
+            return p === 'chat' || p === 'planner' || p === 'translator' ? p : null;
+          })()}
+        />
+      ) : null}
       {route.name === 'roadmap' ? <RoadmapPage /> : null}
 
       {(route.name === 'usage' || route.name === 'security' || route.name === 'costs') && localOnlyMode ? (
