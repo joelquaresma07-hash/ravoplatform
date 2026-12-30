@@ -3,7 +3,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Layout, type AppRoute } from './components/Layout.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { I18nProvider } from './context/I18nContext.tsx';
-import { ToastProvider, useToast } from './context/ToastContext.tsx';
+import { ToastProvider } from './context/ToastContext.tsx';
 import { AssistantHubPage } from './pages/AssistantHubPage.tsx';
 import { AuthPage } from './pages/AuthPage.tsx';
 import { CostsPage } from './pages/CostsPage.tsx';
@@ -12,18 +12,15 @@ import { ProjectWorkspacePage } from './pages/ProjectWorkspacePage.tsx';
 import { RoadmapPage } from './pages/RoadmapPage.tsx';
 import { SecurityPage } from './pages/SecurityPage.tsx';
 import { UsagePage } from './pages/UsagePage.tsx';
-import { BetweenLivesGame } from './game/betweenLives/BetweenLivesGame.tsx';
 import type { VoiceIntentResult } from './types.ts';
 
-type ExtendedRoute = AppRoute | { name: 'game' };
-
-function parseRoute(pathname: string): ExtendedRoute {
+function parseRoute(rawPath: string): AppRoute {
+  const pathname = rawPath.split('?')[0] || '/';
   if (pathname === '/assistant') return { name: 'assistant' };
   if (pathname === '/roadmap') return { name: 'roadmap' };
   if (pathname === '/usage') return { name: 'usage' };
   if (pathname === '/security') return { name: 'security' };
   if (pathname === '/costs') return { name: 'costs' };
-  if (pathname === '/jogo' || pathname === '/between-lives') return { name: 'game' };
   const match = pathname.match(/^\/projects\/([^/]+)$/);
   if (match) {
     return { name: 'project', projectId: decodeURIComponent(match[1]) };
@@ -33,12 +30,12 @@ function parseRoute(pathname: string): ExtendedRoute {
 
 function AppShell() {
   const { user, loading, localOnlyMode } = useAuth();
-  const { notify } = useToast();
-  const [route, setRoute] = useState<ExtendedRoute>(() => parseRoute(window.location.pathname));
+  const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
   const [pendingVoiceAction, setPendingVoiceAction] = useState<VoiceIntentResult | null>(null);
 
   const navigate = useCallback((to: string) => {
-    if (window.location.pathname !== to) {
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== to) {
       window.history.pushState({}, '', to);
     }
     setRoute(parseRoute(to));
@@ -83,30 +80,13 @@ function AppShell() {
     return <AuthPage />;
   }
 
-  const layoutRoute: AppRoute = route.name === 'game' ? { name: 'dashboard' } : route;
-
   return (
-    <Layout route={layoutRoute} onNavigate={navigate} onVoiceAction={handleVoiceAction}>
+    <Layout route={route} onNavigate={navigate} onVoiceAction={handleVoiceAction}>
       {route.name === 'dashboard' ? (
         <DashboardPage
           onOpenProject={(id) => navigate(`/projects/${encodeURIComponent(id)}`)}
-          onOpenGame={() => navigate('/jogo')}
+          onNavigate={navigate}
         />
-      ) : null}
-
-      {route.name === 'game' ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="min-h-10 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0F1A2E] dark:text-slate-200"
-            >
-              ← Voltar ao Painel
-            </button>
-          </div>
-          <BetweenLivesGame projectId="between-lives-standalone" onNotify={notify} />
-        </div>
       ) : null}
 
       {route.name === 'assistant' ? <AssistantHubPage /> : null}
@@ -118,7 +98,7 @@ function AppShell() {
             Área disponível apenas com servidor online
           </h2>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            Esta app está a funcionar no <strong>Modo Local</strong> no teu dispositivo. Podes voltar ao painel ou jogar <strong>Between Lives</strong> diretamente offline.
+            O RAVO STUDIO está a funcionar em <strong>Modo Local</strong> neste dispositivo. Esta secção exige ligação ao servidor backend.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
             <button
@@ -127,13 +107,6 @@ function AppShell() {
               className="min-h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               Voltar ao Painel
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/jogo')}
-              className="min-h-11 rounded-xl bg-[#D4A373] px-5 text-sm font-bold text-[#141414] hover:bg-[#e1b78d]"
-            >
-              Jogar Between Lives
             </button>
           </div>
         </div>

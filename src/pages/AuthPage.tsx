@@ -148,7 +148,7 @@ export function AuthPage() {
           <div className="rounded-2xl border border-[#00E5FF]/20 bg-[#0F1A2E]/92 p-6 shadow-2xl shadow-black/40 backdrop-blur-md sm:p-7">
             {apiUnavailable ? (
               <div className="mb-4 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-200">
-                Esta versão está a correr diretamente no teu dispositivo, sem servidor externo. Toca abaixo para abrir o RAVO STUDIO e jogar <strong>Between Lives</strong>.
+                Esta versão está a correr diretamente no teu dispositivo, sem servidor externo ligado. Toca abaixo para abrir o <strong>RAVO STUDIO</strong> em modo local.
               </div>
             ) : null}
 

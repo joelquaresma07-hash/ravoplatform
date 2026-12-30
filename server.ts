@@ -21,7 +21,6 @@ import {
 import { buildAndroidPackageFiles, buildAndroidZipBuffer } from './server/androidPackage.ts';
 import { getApiContract } from './server/apiContract.ts';
 import { approveSupervisionAndResume, startAutopilotRun } from './server/autopilot.ts';
-import { buildBetweenLivesExportFiles } from './server/betweenLives.ts';
 import { eventBus } from './server/eventBus.ts';
 import { extractFromPublicUrl, extractUploadedFile } from './server/extract.ts';
 import { runGameTestSuite } from './server/gameTestLab.ts';
@@ -2109,27 +2108,6 @@ app.post(
     }
     store.createSnapshot(project.id, 'Exportado snapshot RAVO LIFE + QUEST', 'sistema');
     store.addAuditLog(req.userId!, 'gamelab.lifequest_export', 'Snapshot LIFE+QUEST gravado no workspace.', project.id);
-    res.status(201).json({ files: files.map((f) => f.path), count: files.length });
-  },
-);
-
-app.post(
-  '/api/projects/:id/gamelab/between-lives/export',
-  requireAuth,
-  (req: AuthedRequest, res) => {
-    const project = getOwnedProject(req, res);
-    if (!project) return;
-    const files = buildBetweenLivesExportFiles();
-    for (const f of files) {
-      store.upsertSourceFile(project.id, f.path, f.content);
-    }
-    store.createSnapshot(project.id, 'Exportado kit Unity URP Between Lives', 'sistema');
-    store.addAuditLog(
-      req.userId!,
-      'gamelab.between_lives_export',
-      'Kit Between Lives (GDD + 15 scripts Unity C#) gravado no workspace.',
-      project.id,
-    );
     res.status(201).json({ files: files.map((f) => f.path), count: files.length });
   },
 );

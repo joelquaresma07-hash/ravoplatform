@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   CloudDownload,
+  Compass,
   FileText,
   FolderPlus,
-  Gamepad2,
+  GitBranch,
   RefreshCw,
   Search,
   Trash2,
@@ -50,7 +52,7 @@ function isOfflineError(err: unknown): boolean {
 
 interface DashboardPageProps {
   onOpenProject: (projectId: string) => void;
-  onOpenGame?: () => void;
+  onNavigate?: (to: string) => void;
 }
 
 const TARGET_LABEL: Record<ProjectTarget, string> = {
@@ -67,7 +69,7 @@ const STATUS_LABEL: Record<ProjectSummary['status'], string> = {
   entregue: 'Entregue',
 };
 
-export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps) {
+export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps) {
   const { user, localOnlyMode, capabilities } = useAuth();
   const { notify, confirm } = useToast();
   const online = useOnlineStatus();
@@ -330,9 +332,11 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
             Os seus Projetos Digitais
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {capabilities?.hasGeminiKey
-              ? `Motor Gemini (${capabilities.aiModel}) ativo para planeamento, código e reparação.`
-              : 'Motor determinístico offline ativo (7 cenários + runner isolado).'}
+            {localOnlyMode
+              ? 'Modo local ativo neste dispositivo — planeamento multi-solução e glossário offline prontos a usar.'
+              : capabilities?.hasGeminiKey
+                ? `Motor Gemini (${capabilities.aiModel}) ativo para planeamento, código e reparação.`
+                : 'Motor determinístico offline ativo (7 cenários + runner isolado).'}
           </p>
         </div>
 
@@ -344,7 +348,7 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
             onChange={(e) => void handleImportBackup(e)}
             className="hidden"
           />
-          {online && offlineStats.pendingCount > 0 && (
+          {!localOnlyMode && online && offlineStats.pendingCount > 0 && (
             <button
               type="button"
               onClick={() => void handleSyncPending()}
@@ -359,8 +363,9 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
           <button
             type="button"
             onClick={() => void handlePrepareOffline()}
-            disabled={!online || preparingOffline}
-            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            disabled={localOnlyMode || !online || preparingOffline}
+            title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <CloudDownload className={`h-4 w-4 ${preparingOffline ? 'animate-pulse' : ''}`} />
             Guardar Offline
@@ -369,8 +374,9 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
           <button
             type="button"
             onClick={() => void handleExportDossier()}
-            disabled={!online || exportingDossier}
-            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            disabled={localOnlyMode || !online || exportingDossier}
+            title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <FileText className="h-4 w-4" />
             {exportingDossier ? 'A gerar PDF...' : 'Dossiê PDF'}
@@ -379,7 +385,9 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
           <button
             type="button"
             onClick={() => backupInputRef.current?.click()}
-            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            disabled={localOnlyMode}
+            title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Upload className="h-4 w-4" />
             Importar Backup JSON
@@ -388,7 +396,9 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
           <button
             type="button"
             onClick={() => setShowCreate(true)}
-            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
+            disabled={localOnlyMode}
+            title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
           >
             <FolderPlus className="h-4 w-4" />
             Novo Projeto
@@ -396,28 +406,65 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
         </div>
       </div>
 
-      {/* Direct Between Lives Launcher Card (especially helpful in standalone/Netlify local mode) */}
-      {onOpenGame ? (
-        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[#D4A373]/40 bg-[#141414] p-5 text-neutral-100 sm:flex-row sm:items-center">
-          <div className="space-y-1">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#D4A373]">
-              Between Lives · Universo CRAVIA AI
-            </p>
-            <h2 className="text-lg font-bold text-white">
-              Jogar diretamente no telemóvel (modo local offline)
-            </h2>
-            <p className="text-xs text-neutral-300">
-              Funciona sem servidor: níveis 1–100, facções, artes marciais, contratos Hunter, Link-OS e progresso guardado neste dispositivo.
-            </p>
+      {localOnlyMode ? (
+        <section className="space-y-4 rounded-2xl border border-cyan-500/30 bg-cyan-50/70 p-4 sm:p-5 dark:border-[#00E5FF]/25 dark:bg-[#0F1A2E]">
+          <div className="flex items-start gap-3">
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-cyan-800 dark:text-[#00E5FF]" />
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                Modo local ativo neste dispositivo
+              </p>
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                Podes usar já o Planeador Multi-Solução, o Glossário Técnico Offline e o Roadmap sem servidor. Criar projetos no servidor, correr código e gerar PDFs fica ativo quando o backend do estúdio estiver ligado.
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onOpenGame}
-            className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#D4A373] px-5 text-sm font-bold text-[#141414] transition hover:bg-[#e1b78d]"
-          >
-            <Gamepad2 className="h-4 w-4" />
-            Jogar Agora
-          </button>
+
+          {onNavigate ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('/assistant?tab=planner')}
+                className="flex min-h-16 items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-cyan-500/60 dark:border-slate-800 dark:bg-[#0B1220] dark:hover:border-[#00E5FF]/50"
+              >
+                <GitBranch className="mt-0.5 h-5 w-5 shrink-0 text-cyan-700 dark:text-[#00E5FF]" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Planeador Multi-Solução</p>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Compara opções A, B e C e guarda planos no telemóvel.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('/assistant?tab=translator')}
+                className="flex min-h-16 items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-cyan-500/60 dark:border-slate-800 dark:bg-[#0B1220] dark:hover:border-[#00E5FF]/50"
+              >
+                <BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-[#E6C26E]" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Glossário Técnico Offline</p>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Consulta rápida PT ↔ EN de termos e erros comuns.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('/roadmap')}
+                className="flex min-h-16 items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left transition hover:border-cyan-500/60 dark:border-slate-800 dark:bg-[#0B1220] dark:hover:border-[#00E5FF]/50"
+              >
+                <Compass className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Estado Real & Roadmap</p>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Vê exatamente o que está pronto e o que está em evolução.
+                  </p>
+                </div>
+              </button>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -564,19 +611,32 @@ export function DashboardPage({ onOpenProject, onOpenGame }: DashboardPageProps)
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
           <p className="text-base font-semibold text-slate-800 dark:text-slate-100">
-            Nenhum projeto encontrado
+            {localOnlyMode ? 'Sem projetos em cache neste dispositivo' : 'Nenhum projeto encontrado'}
           </p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Crie um projeto novo, inicie uma recuperação a partir de ZIP/PDF ou restaure um backup JSON.
+            {localOnlyMode
+              ? 'Os projetos do servidor aparecem aqui quando ligares o backend do estúdio. Entretanto podes planear ideias e guardar planos no modo Multi-Solução.'
+              : 'Crie um projeto novo, inicie uma recuperação a partir de ZIP/PDF ou restaure um backup JSON.'}
           </p>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800"
-          >
-            <FolderPlus className="h-4 w-4" />
-            Criar Primeiro Projeto
-          </button>
+          {localOnlyMode && onNavigate ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('/assistant?tab=planner')}
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
+            >
+              <GitBranch className="h-4 w-4" />
+              Abrir Planeador Local
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Criar Primeiro Projeto
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

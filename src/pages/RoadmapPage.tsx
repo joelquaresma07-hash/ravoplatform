@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Code2, Download, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import { apiRequest, downloadProtectedFile } from '../lib/api.ts';
 
@@ -158,6 +159,7 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
 ];
 
 export function RoadmapPage() {
+  const { localOnlyMode } = useAuth();
   const { notify } = useToast();
   const [filter, setFilter] = useState<'all' | MaturityStatus>('all');
   const [exporting, setExporting] = useState(false);
@@ -215,7 +217,9 @@ export function RoadmapPage() {
           <button
             type="button"
             onClick={() => void handleExportContract()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0F1A2E] dark:text-[#F1F5F9]"
+            disabled={localOnlyMode}
+            title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-[#0F1A2E] dark:text-[#F1F5F9]"
           >
             <Code2 className="h-4 w-4 text-cyan-700 dark:text-[#00E5FF]" />
             Contrato API (Expo)
@@ -223,14 +227,21 @@ export function RoadmapPage() {
           <button
             type="button"
             onClick={() => void handleExportDossier()}
-            disabled={exporting}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
+            disabled={localOnlyMode || exporting}
+            title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
           >
             <Download className="h-4 w-4" />
             {exporting ? 'A gerar PDF...' : 'Exportar Dossiê PDF'}
           </button>
         </div>
       </div>
+
+      {localOnlyMode ? (
+        <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-[#0F1A2E] dark:text-slate-300">
+          Modo local ativo: a matriz de capacidades funciona normalmente offline. Os botões de exportação de Contrato API e PDF ficam disponíveis com o servidor online.
+        </p>
+      ) : null}
 
       {/* Summary strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">

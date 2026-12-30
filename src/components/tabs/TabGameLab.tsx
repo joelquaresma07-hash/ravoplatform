@@ -16,9 +16,6 @@ import { useToast } from '../../context/ToastContext.tsx';
 import { ApiError, apiRequest, buildWsUrl } from '../../lib/api.ts';
 import type { GameLabCommandEntry, GameLabSession, GameTestSuiteReport } from '../../types.ts';
 import { GameEcosystemPanel, type GameLabSection } from '../GameEcosystemPanel.tsx';
-import { BetweenLivesGame } from '../../game/betweenLives/BetweenLivesGame.tsx';
-
-type TabGameLabSection = GameLabSection | 'between-lives';
 
 interface TabGameLabProps {
   projectId: string;
@@ -27,9 +24,8 @@ interface TabGameLabProps {
   onFilesChanged?: () => void;
 }
 
-const GAMELAB_SECTIONS: Array<{ id: TabGameLabSection; label: string }> = [
+const GAMELAB_SECTIONS: Array<{ id: GameLabSection; label: string }> = [
   { id: 'bridge', label: 'Bridge Remota' },
-  { id: 'between-lives', label: 'Between Lives' },
   { id: 'ecosystem', label: 'Ecossistema' },
   { id: 'idea', label: 'Ideia & Motor' },
   { id: 'maturity', label: 'Maturidade & Audit' },
@@ -44,28 +40,7 @@ export function TabGameLab({
   onFilesChanged,
 }: TabGameLabProps) {
   const { notify, confirm } = useToast();
-  const [section, setSection] = useState<TabGameLabSection>('bridge');
-
-  const handleExportBetweenLivesKit = useCallback(async () => {
-    try {
-      const res = await apiRequest<{ files: string[]; count: number }>(
-        `/api/projects/${projectId}/gamelab/between-lives/export`,
-        { method: 'POST' },
-      );
-      onFilesChanged?.();
-      notify(
-        'success',
-        'Kit Unity URP exportado',
-        `${res.count} ficheiros gravados em between-lives/ no workspace (snapshot criado).`,
-      );
-    } catch (err) {
-      notify(
-        'error',
-        'Erro ao exportar kit Between Lives',
-        err instanceof Error ? err.message : 'Tenta novamente.',
-      );
-    }
-  }, [projectId, onFilesChanged, notify]);
+  const [section, setSection] = useState<GameLabSection>('bridge');
   const [sessions, setSessions] = useState<GameLabSession[]>([]);
   const [engine, setEngine] = useState<'unity' | 'unreal' | 'godot'>('unity');
   const [provider, setProvider] = useState<'mock-local' | 'cloud-gpu'>('mock-local');
@@ -417,14 +392,7 @@ export function TabGameLab({
         </section>
       ) : null}
 
-      {section === 'between-lives' ? (
-        <BetweenLivesGame
-          projectId={projectId}
-          onFilesChanged={onFilesChanged}
-          onNotify={notify}
-          onExportKit={handleExportBetweenLivesKit}
-        />
-      ) : section !== 'bridge' ? (
+      {section !== 'bridge' ? (
         <GameEcosystemPanel
           projectId={projectId}
           section={section}

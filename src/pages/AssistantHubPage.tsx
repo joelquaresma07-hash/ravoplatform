@@ -19,9 +19,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import { apiRequest } from '../lib/api.ts';
 import { OFFLINE_TECH_GLOSSARY } from '../lib/offlineGlossary.ts';
+import { getCachedProjects } from '../lib/offlineMemory.ts';
 import {
   buildTimelineSteps,
   combinePlanOptions,
@@ -44,9 +46,56 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
+interface SavedLocalPlan {
+  id: string;
+  code: string;
+  title: string;
+  goal: string;
+  scope: string;
+  estimatedQuota: number;
+  steps: string[];
+  savedAt: string;
+}
+
+const LOCAL_PLANS_KEY = 'ravo_local_plan_choices';
+
+function loadLocalPlans(): SavedLocalPlan[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_PLANS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedLocalPlan[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalPlans(plans: SavedLocalPlan[]): void {
+  try {
+    localStorage.setItem(LOCAL_PLANS_KEY, JSON.stringify(plans));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function resolveInitialTab(localOnlyMode: boolean): 'chat' | 'planner' | 'translator' {
+  try {
+    const param = new URLSearchParams(window.location.search).get('tab');
+    if (param === 'chat' || param === 'planner' || param === 'translator') {
+      return param;
+    }
+  } catch {
+    // ignore URL parsing issues
+  }
+  return localOnlyMode ? 'planner' : 'chat';
+}
+
 export function AssistantHubPage() {
+  const { user, localOnlyMode } = useAuth();
   const { notify } = useToast();
-  const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'translator'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'translator'>(() =>
+    resolveInitialTab(localOnlyMode),
+  );
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState('');
 
@@ -84,17 +133,28 @@ export function AssistantHubPage() {
   const [savingChoice, setSavingChoice] = useState(false);
   const [dismissedSuggestions, setDismissedSuggestions] = useState<Record<string, boolean>>({});
   const [creatingProactiveId, setCreatingProactiveId] = useState<string | null>(null);
+  const [savedLocalPlans, setSavedLocalPlans] = useState<SavedLocalPlan[]>(() => loadLocalPlans());
 
   const loadProjects = useCallback(async () => {
+    if (localOnlyMode) {
+      if (user) {
+        setProjects(getCachedProjects(user.id));
+      }
+      return;
+    }
     try {
       const data = await apiRequest<ProjectSummary[]>('/api/projects');
       setProjects(data);
     } catch {
       // silent
     }
-  }, []);
+  }, [localOnlyMode, user]);
 
   const loadHistory = useCallback(async (projectId: string) => {
+    if (localOnlyMode) {
+      setLoadingHistory(false);
+      return;
+    }
     setLoadingHistory(true);
     try {
       const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
@@ -105,7 +165,7 @@ export function AssistantHubPage() {
     } finally {
       setLoadingHistory(false);
     }
-  }, []);
+  }, [localOnlyMode]);
 
   useEffect(() => {
     void loadProjects();
@@ -217,6 +277,14 @@ export function AssistantHubPage() {
 
   const sendMessage = async (e?: React.FormEvent, preset?: string) => {
     e?.preventDefault();
+    if (localOnlyMode) {
+      notify(
+        'info',
+        'Chat online indisponível em Modo Local',
+        'Use o Planeador Multi-Solução ou o Glossário Técnico Offline neste dispositivo.',
+      );
+      return;
+    }
     const text = (preset ?? input).trim();
     if (!text || sending) return;
 
@@ -276,6 +344,10 @@ export function AssistantHubPage() {
   };
 
   const createTaskFromReply = async (msg: AssistantMessage) => {
+    if (localOnlyMode) {
+      notify('info', 'Criar tarefas exige servidor online do RAVO STUDIO.');
+      return;
+    }
     if (!selectedProjectId) {
       notify('warn', 'Selecione primeiro um projeto acima para criar a tarefa.');
       return;
@@ -301,6 +373,14 @@ export function AssistantHubPage() {
 
   const handleTranslate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (localOnlyMode) {
+      notify(
+        'info',
+        'Tradutor automático requer servidor online',
+        'Use o Glossário Técnico Offline logo abaixo sem internet.',
+      );
+      return;
+    }
     if (!sourceText.trim() || translating) return;
     setTranslating(true);
     try {
@@ -359,6 +439,24 @@ export function AssistantHubPage() {
   };
 
   const handleSelectPlan = async (opt: PlanOption) => {
+    if (localOnlyMode) {
+      const entry: SavedLocalPlan = {
+        id: `${opt.id}-${Date.now()}`,
+        code: opt.code,
+        title: opt.title,
+        goal: planGoal.trim() || opt.title,
+        scope: opt.scope,
+        estimatedQuota: opt.estimatedQuota,
+        steps: opt.steps,
+        savedAt: new Date().toISOString(),
+      };
+      const next = [entry, ...savedLocalPlans].slice(0, 20);
+      setSavedLocalPlans(next);
+      saveLocalPlans(next);
+      setChosenPlanId(opt.id);
+      notify('success', `Plano guardado localmente: ${opt.code}`, opt.title);
+      return;
+    }
     setSavingChoice(true);
     try {
       await apiRequest('/api/assistant/plan-choice', {
@@ -380,7 +478,18 @@ export function AssistantHubPage() {
     }
   };
 
+  const handleRemoveLocalPlan = (id: string) => {
+    const next = savedLocalPlans.filter((p) => p.id !== id);
+    setSavedLocalPlans(next);
+    saveLocalPlans(next);
+    notify('info', 'Plano local removido');
+  };
+
   const handleAcceptProactive = async (suggestion: ProactiveSuggestion) => {
+    if (localOnlyMode) {
+      notify('info', 'Criar tarefas exige servidor online do RAVO STUDIO.');
+      return;
+    }
     setCreatingProactiveId(suggestion.id);
     try {
       await apiRequest(`/api/projects/${suggestion.projectId}/tasks`, {
@@ -459,6 +568,30 @@ export function AssistantHubPage() {
 
       {activeTab === 'chat' ? (
         <div className="space-y-4">
+          {localOnlyMode ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-500/30 bg-cyan-50/70 p-4 text-xs dark:border-[#00E5FF]/25 dark:bg-[#0F1A2E]">
+              <p className="text-slate-700 dark:text-slate-200">
+                <strong>Chat IA indisponível em Modo Local.</strong> Liga o backend do estúdio para conversar com o assistente, ou usa já o Planeador Multi-Solução e o Glossário Offline.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('planner')}
+                  className="min-h-10 rounded-xl bg-cyan-700 px-3.5 text-xs font-semibold text-white dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220]"
+                >
+                  Abrir Multi-Solução
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('translator')}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0B1220] dark:text-slate-200"
+                >
+                  Ver Glossário Offline
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {/* Controls bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0F1A2E]">
             <div className="flex flex-wrap items-center gap-2">
@@ -697,8 +830,9 @@ export function AssistantHubPage() {
               </div>
               <button
                 type="submit"
-                disabled={sending || !input.trim()}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
+                disabled={localOnlyMode || sending || !input.trim()}
+                title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-cyan-700 px-5 text-sm font-semibold text-white hover:bg-cyan-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
               >
                 <Send className="h-4 w-4" />
                 Enviar
@@ -920,9 +1054,82 @@ export function AssistantHubPage() {
                 })}
             </div>
           </section>
+
+          {savedLocalPlans.length > 0 ? (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1A2E]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">Planos Guardados neste Dispositivo</h2>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Gravados localmente no navegador sem precisar de servidor.
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-semibold text-cyan-700 dark:text-[#00E5FF]">
+                  {savedLocalPlans.length} guardado(s)
+                </span>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {savedLocalPlans.map((plan) => (
+                  <div
+                    key={plan.id}
+                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs dark:border-slate-800 dark:bg-[#0B1220]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-cyan-800 dark:text-[#00E5FF]">
+                          OPÇÃO {plan.code}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          {new Date(plan.savedAt).toLocaleDateString('pt-PT')}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                        {plan.title}
+                      </p>
+                      <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                        Objetivo: {plan.goal}
+                      </p>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopy(
+                            `[${plan.code}] ${plan.title}\nObjetivo: ${plan.goal}\n${plan.scope}\n${plan.steps.map((s) => `- ${s}`).join('\n')}`,
+                            plan.id,
+                          )
+                        }
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0F1A2E] dark:text-slate-200"
+                      >
+                        {copiedKey === plan.id ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        Copiar plano
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveLocalPlan(plan.id)}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remover
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       ) : (
         <div className="space-y-6">
+          {localOnlyMode ? (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-[#0F1A2E] dark:text-slate-200">
+              A tradução automática exige servidor online, mas o <strong>Glossário Técnico Offline</strong> abaixo funciona instantaneamente neste dispositivo.
+            </div>
+          ) : null}
           <form onSubmit={(e) => void handleTranslate(e)} className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0F1A2E]">
               <div className="flex items-center gap-2">
@@ -967,8 +1174,9 @@ export function AssistantHubPage() {
                 />
                 <button
                   type="submit"
-                  disabled={translating || !sourceText.trim()}
-                  className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
+                  disabled={localOnlyMode || translating || !sourceText.trim()}
+                  title={localOnlyMode ? 'Requer servidor online do RAVO STUDIO' : undefined}
+                  className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#00E5FF] dark:font-bold dark:text-[#0B1220] dark:hover:bg-cyan-300"
                 >
                   <Languages className="h-4 w-4" />
                   {translating ? 'A traduzir...' : 'Traduzir sem anúncios'}
@@ -1019,7 +1227,7 @@ export function AssistantHubPage() {
                 value={glossaryQuery}
                 onChange={(e) => setGlossaryQuery(e.target.value)}
                 placeholder="Pesquisar erro ou termo..."
-                className="min-h-9 w-full max-w-xs rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs outline-none focus:border-cyan-600 dark:border-slate-700 dark:bg-[#0B1220] dark:focus:border-[#00E5FF]"
+                className="min-h-11 w-full max-w-xs rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-cyan-600 dark:border-slate-700 dark:bg-[#0B1220] dark:focus:border-[#00E5FF]"
               />
             </div>
 
@@ -1027,13 +1235,29 @@ export function AssistantHubPage() {
               {filteredGlossary.map((g) => (
                 <div
                   key={g.en}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-[#0B1220]"
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-[#0B1220]"
                 >
-                  <p className="font-mono font-bold text-cyan-800 dark:text-[#00E5FF]">{g.en}</p>
-                  <p className="mt-0.5 font-semibold text-slate-900 dark:text-white">{g.pt}</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                    {g.note}
-                  </p>
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-mono font-bold text-cyan-800 dark:text-[#00E5FF]">{g.en}</p>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(`${g.en} — ${g.pt}: ${g.note}`, `gl-${g.en}`)}
+                        aria-label={`Copiar ${g.en}`}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0F1A2E] dark:text-slate-300"
+                      >
+                        {copiedKey === `gl-${g.en}` ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <p className="mt-0.5 font-semibold text-slate-900 dark:text-white">{g.pt}</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                      {g.note}
+                    </p>
+                  </div>
                 </div>
               ))}
             </div>

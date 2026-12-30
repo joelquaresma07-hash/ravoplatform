@@ -75,7 +75,7 @@ export async function apiRequest<T>(
   const text = await res.text();
   if (contentType.includes('text/html') || text.trimStart().startsWith('<!doctype html')) {
     throw new ApiError(
-      'Esta função requer servidor online. No modo local, usa o jogo Between Lives e os dados guardados no dispositivo.',
+      'Esta função requer o servidor online do RAVO STUDIO. No modo local, apenas os dados guardados neste dispositivo estão disponíveis.',
       503,
     );
   }
