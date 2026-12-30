@@ -75,7 +75,7 @@ export async function apiRequest<T>(
   const text = await res.text();
   if (contentType.includes('text/html') || text.trimStart().startsWith('<!doctype html')) {
     throw new ApiError(
-      'Servidor da API indisponível neste alojamento. Configure VITE_API_BASE_URL para ligar o backend.',
+      'Esta função requer servidor online. No modo local, usa o jogo Between Lives e os dados guardados no dispositivo.',
       503,
     );
   }

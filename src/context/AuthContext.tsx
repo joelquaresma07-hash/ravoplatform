@@ -163,10 +163,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCapabilities(caps);
       })
       .catch((err) => {
-        if (err instanceof ApiError && err.status === 503) {
+        const noBackend = (err instanceof ApiError && err.status === 503) || err instanceof TypeError;
+        if (noBackend) {
           setApiUnavailable(true);
-        } else if (err instanceof TypeError) {
-          setApiUnavailable(true);
+          if (!getStoredToken()) {
+            const localUser = getCachedUser() ?? buildLocalUser();
+            setLocalModeSaved(true);
+            setLocalOnlyMode(true);
+            setCachedUser(localUser);
+            setUser(localUser);
+            setLoading(false);
+          }
         }
       });
   }, [refreshUser]);

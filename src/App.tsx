@@ -32,7 +32,7 @@ function parseRoute(pathname: string): ExtendedRoute {
 }
 
 function AppShell() {
-  const { user, loading } = useAuth();
+  const { user, loading, localOnlyMode } = useAuth();
   const { notify } = useToast();
   const [route, setRoute] = useState<ExtendedRoute>(() => parseRoute(window.location.pathname));
   const [pendingVoiceAction, setPendingVoiceAction] = useState<VoiceIntentResult | null>(null);
@@ -111,9 +111,39 @@ function AppShell() {
 
       {route.name === 'assistant' ? <AssistantHubPage /> : null}
       {route.name === 'roadmap' ? <RoadmapPage /> : null}
-      {route.name === 'usage' ? <UsagePage /> : null}
-      {route.name === 'security' ? <SecurityPage /> : null}
-      {route.name === 'costs' ? <CostsPage /> : null}
+
+      {(route.name === 'usage' || route.name === 'security' || route.name === 'costs') && localOnlyMode ? (
+        <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs dark:border-slate-800 dark:bg-[#0F1A2E]">
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+            Área disponível apenas com servidor online
+          </h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            Esta app está a funcionar no <strong>Modo Local</strong> no teu dispositivo. Podes voltar ao painel ou jogar <strong>Between Lives</strong> diretamente offline.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="min-h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              Voltar ao Painel
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/jogo')}
+              className="min-h-11 rounded-xl bg-[#D4A373] px-5 text-sm font-bold text-[#141414] hover:bg-[#e1b78d]"
+            >
+              Jogar Between Lives
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {route.name === 'usage' ? <UsagePage /> : null}
+          {route.name === 'security' ? <SecurityPage /> : null}
+          {route.name === 'costs' ? <CostsPage /> : null}
+        </>
+      )}
 
       {route.name === 'project' ? (
         <ProjectWorkspacePage
