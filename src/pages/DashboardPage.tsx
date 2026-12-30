@@ -1,16 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
-  BookOpen,
-  ChevronDown,
-  ChevronUp,
   CloudDownload,
-  Compass,
   Download,
   FileText,
   FileUp,
   FolderPlus,
-  GitBranch,
   HelpCircle,
   RefreshCw,
   Search,
@@ -36,13 +31,12 @@ import {
   createLocalProject,
   deleteLocalProject,
   importDeviceFileToLocalProject,
-  isIntroGuideCollapsed,
   isLocalProjectId,
   restoreLocalBackupFromJson,
-  setIntroGuideCollapsed,
   studioExportToMarkdown,
   triggerTextDownload,
 } from '../lib/localWorkspace.ts';
+import { StudioOnboarding, markOnboardingExported } from '../components/StudioOnboarding.tsx';
 import {
   ENVIRONMENT_META,
   ENVIRONMENT_ORDER,
@@ -124,17 +118,9 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
   const [isRescue, setIsRescue] = useState(false);
   const [creating, setCreating] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
-  const [showGuide, setShowGuide] = useState(() => !isIntroGuideCollapsed());
+  const [tourSignal, setTourSignal] = useState(0);
 
   const backupInputRef = useRef<HTMLInputElement | null>(null);
-
-  const toggleGuide = () => {
-    setShowGuide((prev) => {
-      const next = !prev;
-      setIntroGuideCollapsed(!next);
-      return next;
-    });
-  };
 
   const refreshOfflineStats = useCallback(() => {
     if (!user) return;
@@ -196,12 +182,14 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
         studioExportToMarkdown(exp),
         'text/markdown;charset=utf-8',
       );
+      markOnboardingExported();
       notify('success', 'Dossiê Markdown descarregado', `${exp.projects.length} projeto(s) incluído(s).`);
       return;
     }
     setExportingDossier(true);
     try {
       await downloadProtectedFile('/api/dossier/pdf', 'ravo-studio-dossie.pdf');
+      markOnboardingExported();
       notify('success', 'Dossiê PDF consolidado descarregado');
     } catch (err) {
       notify('error', 'Erro ao exportar Dossiê PDF', err instanceof Error ? err.message : undefined);
@@ -218,6 +206,7 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
       JSON.stringify(exp, null, 2),
       'application/json;charset=utf-8',
     );
+    markOnboardingExported();
     notify(
       'success',
       'Backup JSON exportado',
@@ -459,9 +448,13 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
     return matchesQuery && matchesEnv;
   });
 
+  const totalFiles = projects.reduce((sum, p) => sum + (p.fileCount ?? 0), 0);
+  const totalTasks = projects.reduce((sum, p) => sum + (p.taskCount ?? 0), 0);
+  const totalDoneTasks = projects.reduce((sum, p) => sum + (p.doneTaskCount ?? 0), 0);
+
   return (
     <div className="space-y-6">
-      {/* Reception / Welcome Header */}
+      {/* Reception / Welcome Panel */}
       <section className="rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-slate-900 via-[#0F1A2E] to-[#0B1220] p-5 text-white shadow-sm sm:p-6">
         <input
           ref={backupInputRef}
@@ -471,32 +464,49 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
           className="hidden"
         />
 
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="max-w-2xl">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#00E5FF]">
-              Bem-vindo ao RAVO STUDIO
+              Painel de Boas-Vindas · RAVO STUDIO
             </p>
             <h1 className="font-display mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Olá, {user?.name ?? 'Criador'} — o que vamos construir hoje?
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              Este é o teu estúdio pessoal para <strong className="text-white">criar projetos</strong>, <strong className="text-white">carregar ficheiros direto do telemóvel</strong>, organizar tarefas e notas, e <strong className="text-white">exportar tudo</strong> em JSON ou Markdown sempre que quiseres.
+              Este é o teu estúdio pessoal para <strong className="text-white">criar projetos</strong>, <strong className="text-white">carregar ficheiros do telefone</strong>, organizar tarefas e notas, e <strong className="text-white">exportar tudo</strong> em JSON ou Markdown sempre que quiseres.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={toggleGuide}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border border-slate-700 bg-slate-800/70 px-3.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 lg:self-center"
+            onClick={() => setTourSignal((n) => n + 1)}
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 text-xs font-semibold text-slate-100 hover:bg-slate-700"
           >
             <HelpCircle className="h-4 w-4 text-[#00E5FF]" />
-            {showGuide ? 'Esconder guia' : 'Como funciona'}
-            {showGuide ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            Introdução guiada
           </button>
         </div>
 
+        {/* Live studio summary strip */}
+        <div className="mt-4 grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-slate-800 bg-[#0B1220]/70 px-3.5 py-2.5">
+            <p className="tabular-nums font-display text-xl font-bold text-white">{projects.length}</p>
+            <p className="text-[11px] font-medium text-slate-400">Projetos</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0B1220]/70 px-3.5 py-2.5">
+            <p className="tabular-nums font-display text-xl font-bold text-[#00E5FF]">{totalFiles}</p>
+            <p className="text-[11px] font-medium text-slate-400">Ficheiros</p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-[#0B1220]/70 px-3.5 py-2.5">
+            <p className="tabular-nums font-display text-xl font-bold text-[#E6C26E]">
+              {totalDoneTasks}/{totalTasks}
+            </p>
+            <p className="text-[11px] font-medium text-slate-400">Tarefas feitas</p>
+          </div>
+        </div>
+
         {/* Big clear primary actions that ALWAYS work */}
-        <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => setShowCreate(true)}
@@ -567,75 +577,19 @@ export function DashboardPage({ onOpenProject, onNavigate }: DashboardPageProps)
         ) : null}
       </section>
 
-      {/* Collapsible How It Works Guide */}
-      {showGuide ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-[#0F1A2E]">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              Como funciona o RAVO STUDIO
-            </h2>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-700 dark:text-[#00E5FF]">
-              {localOnlyMode ? 'Modo Local (no teu telemóvel)' : 'Ligado ao servidor'}
-            </span>
-          </div>
-
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-[#0B1220]">
-              <p className="font-mono text-xs font-bold text-cyan-700 dark:text-[#00E5FF]">1 · CRIAR OU IMPORTAR</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Toque em <strong>Criar Projeto</strong> para começar uma ideia nova, ou em <strong>Carregar Ficheiro</strong> para abrir código, notas, PDF, ZIP ou backups guardados no armazenamento do telefone.
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-[#0B1220]">
-              <p className="font-mono text-xs font-bold text-amber-700 dark:text-[#E6C26E]">2 · ORGANIZAR E PLANEAR</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Abra qualquer projeto para gerir ficheiros, tarefas e notas. No separador <strong>Assistente</strong> tens o Planeador Multi-Solução e o Glossário Técnico PT ↔ EN.
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-[#0B1220]">
-              <p className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">3 · EXPORTAR QUANDO QUISERES</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Use <strong>Exportar Backup JSON</strong> para guardar cópia completa e restaurar depois, ou <strong>Exportar Dossiê (.md)</strong> para ler e partilhar em qualquer app.
-              </p>
-            </div>
-          </div>
-
-          {localOnlyMode ? (
-            <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Nota: neste alojamento tudo o que crias ou carregas fica guardado diretamente na memória deste dispositivo (sem precisar de conta ou servidor). Execução de código no terminal e IA online ficam disponíveis apenas quando o servidor estiver ligado.
-            </p>
-          ) : null}
-
-          {onNavigate ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => onNavigate('/assistant?tab=planner')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0B1220] dark:text-slate-200"
-              >
-                <GitBranch className="h-3.5 w-3.5 text-cyan-700 dark:text-[#00E5FF]" />
-                Planeador Multi-Solução
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('/assistant?tab=translator')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0B1220] dark:text-slate-200"
-              >
-                <BookOpen className="h-3.5 w-3.5 text-amber-700 dark:text-[#E6C26E]" />
-                Glossário Técnico Offline
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('/roadmap')}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#0B1220] dark:text-slate-200"
-              >
-                <Compass className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
-                Mapa de Capacidades
-              </button>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+      {/* Guided Walkthrough & Live Onboarding Checklist */}
+      <StudioOnboarding
+        localOnlyMode={localOnlyMode}
+        projectCount={projects.length}
+        totalFiles={totalFiles}
+        totalTasks={totalTasks}
+        openTourSignal={tourSignal}
+        onCreateProject={() => setShowCreate(true)}
+        onImportFile={() => backupInputRef.current?.click()}
+        onExportBackup={localOnlyMode ? handleExportAllJson : () => void handleExportDossier()}
+        onNavigate={onNavigate}
+        onOpenFirstProject={projects.length > 0 ? () => onOpenProject(projects[0].id) : undefined}
+      />
 
       {/* Next Decision Card (Operational Trust: what needs action now) */}
       {!loading && projects.length > 0 ? (() => {
