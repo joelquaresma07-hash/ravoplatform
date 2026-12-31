@@ -9,8 +9,10 @@ import {
   HelpCircle,
   RefreshCw,
   Search,
+  ShieldAlert,
   Trash2,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
@@ -28,6 +30,9 @@ import {
   buildLocalStudioExport,
   createLocalProject,
   deleteLocalProject,
+  getLocalFiles,
+  getLocalMemories,
+  getLocalTasks,
   importDeviceFileToLocalProject,
   isLocalProjectId,
   restoreLocalBackupFromJson,
@@ -103,6 +108,14 @@ export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: D
   const [exportingDossier, setExportingDossier] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
   const [tourSignal, setTourSignal] = useState(0);
+  const [backupReminderDismissed, setBackupReminderDismissed] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('ravo_last_backup_exported_at') ?? '';
+    } catch {
+      return '';
+    }
+  });
 
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -185,6 +198,14 @@ export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: D
       'application/json;charset=utf-8',
     );
     markOnboardingExported();
+    const nowIso = new Date().toISOString();
+    try {
+      window.localStorage.setItem('ravo_last_backup_exported_at', nowIso);
+    } catch {
+      // ignore storage errors
+    }
+    setLastBackupAt(nowIso);
+    setBackupReminderDismissed(false);
     notify(
       'success',
       'Backup JSON exportado',
@@ -379,6 +400,63 @@ export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: D
   const totalTasks = projects.reduce((sum, p) => sum + (p.taskCount ?? 0), 0);
   const totalDoneTasks = projects.reduce((sum, p) => sum + (p.doneTaskCount ?? 0), 0);
 
+  const trimmedQuery = query.trim().toLowerCase();
+  const globalMatches: Array<{
+    key: string;
+    projectId: string;
+    projectName: string;
+    kind: 'Ficheiro' | 'Tarefa' | 'Nota';
+    label: string;
+  }> = [];
+
+  if (localOnlyMode && user && trimmedQuery.length >= 2) {
+    for (const proj of projects) {
+      for (const f of getLocalFiles(user.id, proj.id)) {
+        if (
+          f.name.toLowerCase().includes(trimmedQuery) ||
+          f.summary.toLowerCase().includes(trimmedQuery)
+        ) {
+          globalMatches.push({
+            key: `f-${f.id}`,
+            projectId: proj.id,
+            projectName: proj.name,
+            kind: 'Ficheiro',
+            label: f.name,
+          });
+        }
+      }
+      for (const t of getLocalTasks(user.id, proj.id)) {
+        if (
+          t.title.toLowerCase().includes(trimmedQuery) ||
+          t.description.toLowerCase().includes(trimmedQuery)
+        ) {
+          globalMatches.push({
+            key: `t-${t.id}`,
+            projectId: proj.id,
+            projectName: proj.name,
+            kind: 'Tarefa',
+            label: t.title,
+          });
+        }
+      }
+      for (const m of getLocalMemories(user.id, proj.id)) {
+        if (
+          m.title.toLowerCase().includes(trimmedQuery) ||
+          m.content.toLowerCase().includes(trimmedQuery)
+        ) {
+          globalMatches.push({
+            key: `m-${m.id}`,
+            projectId: proj.id,
+            projectName: proj.name,
+            kind: 'Nota',
+            label: m.title,
+          });
+        }
+      }
+      if (globalMatches.length >= 12) break;
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Reception / Welcome Panel */}
@@ -504,6 +582,44 @@ export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: D
         ) : null}
       </section>
 
+      {/* Soft Backup Reminder Banner (local mode, >= 1 project, no backup in > 7 days) */}
+      {localOnlyMode &&
+      !loading &&
+      projects.length > 0 &&
+      !backupReminderDismissed &&
+      (!lastBackupAt || Date.now() - new Date(lastBackupAt).getTime() > 7 * 24 * 60 * 60 * 1000) ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-[#E6C26E]/35 dark:bg-[#E6C26E]/10 dark:text-amber-100">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-[#E6C26E]" />
+            <p className="leading-relaxed">
+              <strong>Protege o teu trabalho local:</strong>{' '}
+              {lastBackupAt
+                ? `O último backup JSON foi em ${new Date(lastBackupAt).toLocaleDateString('pt-PT')}.`
+                : 'Ainda não exportaste um backup JSON dos teus projetos.'}{' '}
+              Guarda uma cópia de segurança para nunca perderes ficheiros ou notas ao limpar o navegador.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportAllJson}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 text-xs font-bold text-white hover:bg-amber-700 dark:bg-[#E6C26E] dark:text-[#0B1220] dark:hover:bg-amber-300"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar agora
+            </button>
+            <button
+              type="button"
+              onClick={() => setBackupReminderDismissed(true)}
+              aria-label="Fechar aviso de backup"
+              className="flex min-h-9 w-9 items-center justify-center rounded-xl text-amber-800 hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-white/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Guided Walkthrough & Live Onboarding Checklist */}
       <StudioOnboarding
         localOnlyMode={localOnlyMode}
@@ -580,7 +696,7 @@ export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: D
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Pesquisar projeto por nome ou objetivo..."
+              placeholder="Pesquisar projeto, ficheiro, tarefa ou nota..."
               className="min-h-11 w-full rounded-xl border border-slate-200 bg-white pr-4 pl-10 text-sm outline-none focus:border-cyan-600 dark:border-slate-800 dark:bg-[#0F1A2E] dark:focus:border-[#00E5FF]"
             />
           </div>
@@ -626,6 +742,34 @@ export function DashboardPage({ onOpenProject, onOpenNewProject, onNavigate }: D
             })}
           </div>
         </div>
+
+        {globalMatches.length > 0 ? (
+          <div className="rounded-2xl border border-cyan-500/30 bg-white p-3.5 shadow-xs dark:border-[#00E5FF]/30 dark:bg-[#0F1A2E]">
+            <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-cyan-700 dark:text-[#00E5FF]">
+              Encontrado dentro dos teus projetos ({globalMatches.length})
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {globalMatches.slice(0, 9).map((hit) => (
+                <button
+                  key={hit.key}
+                  type="button"
+                  onClick={() => onOpenProject(hit.projectId)}
+                  className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs transition hover:border-cyan-500 dark:border-slate-800 dark:bg-[#0B1220] dark:hover:border-[#00E5FF]/60"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-slate-900 dark:text-white">{hit.label}</p>
+                    <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                      {hit.projectName}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-700 dark:border-slate-700 dark:bg-[#0F1A2E] dark:text-[#00E5FF]">
+                    {hit.kind}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {(offlineStats.lastPreparedAt || offlineStats.pendingCount > 0) && (
           <p className="text-xs text-slate-500 dark:text-slate-400">

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   Check,
   CheckCircle2,
   Copy,
@@ -17,7 +18,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext.tsx';
-import { triggerTextDownload } from '../lib/localWorkspace.ts';
+import { getLocalFileBlob } from '../lib/localBlobStore.ts';
+import { buildZipBlob, triggerBlobDownload, type ZipEntryInput } from '../lib/clientZip.ts';
+import { triggerTextDownload, type LocalFileRecord } from '../lib/localWorkspace.ts';
+import {
+  buildAndroidGuideMarkdown,
+  buildNetworkSecurityXml,
+} from '../lib/templateStarterFiles.ts';
 import {
   ANDROID_PERMISSIONS,
   buildAndroidWorkflowYaml,
@@ -39,6 +46,7 @@ interface AndroidApkSimulatorPanelProps {
   projectId: string;
   projectName: string;
   files?: ApkFileSample[];
+  localFiles?: LocalFileRecord[];
 }
 
 function safeFileSlug(name: string): string {
@@ -52,10 +60,33 @@ function safeFileSlug(name: string): string {
   );
 }
 
+const GOOGLE_PLAY_CHECKLIST: Array<{ id: string; label: string }> = [
+  { id: 'icon', label: 'Ícone da app em 512×512 PNG sem transparência indevida' },
+  { id: 'screenshots', label: 'Pelo menos 2 capturas de ecrã de telemóvel' },
+  { id: 'privacy', label: 'URL pública de Política de Privacidade' },
+  { id: 'rating', label: 'Questionário de classificação etária preenchido' },
+  { id: 'keystore', label: 'Keystore de assinatura de release guardada em segurança' },
+  { id: 'aab', label: 'Pacote final compilado em formato .aab (Android App Bundle)' },
+  { id: 'testing', label: 'Teste interno ou fechado concluído num telemóvel real' },
+  { id: 'console', label: 'Conta Google Play Console ativa e verificada' },
+];
+
+function loadPlayChecklist(projectId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(`ravo_play_checklist_v1:${projectId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function AndroidApkSimulatorPanel({
   projectId,
   projectName,
   files = [],
+  localFiles = [],
 }: AndroidApkSimulatorPanelProps) {
   const { notify } = useToast();
   const timerRef = useRef<number | null>(null);
@@ -83,6 +114,8 @@ export function AndroidApkSimulatorPanel({
   const [checkFilter, setCheckFilter] = useState<'all' | DiagnosticStatus>('all');
   const [showConsole, setShowConsole] = useState(true);
   const [copiedCap, setCopiedCap] = useState(false);
+  const [exportingZip, setExportingZip] = useState(false);
+  const [playDone, setPlayDone] = useState<string[]>(() => loadPlayChecklist(projectId));
 
   useEffect(() => {
     setPackageId(defaultPackageId(projectName));
@@ -91,6 +124,7 @@ export function AndroidApkSimulatorPanel({
   useEffect(() => {
     const saved = loadApkSimulationHistory(projectId);
     setHistory(saved);
+    setPlayDone(loadPlayChecklist(projectId));
     if (saved.length > 0) {
       setActiveReport(saved[0]);
       setVisibleSteps(saved[0].steps.length);
@@ -112,6 +146,31 @@ export function AndroidApkSimulatorPanel({
     setPermissions((prev) =>
       prev.includes(perm) ? prev.filter((item) => item !== perm) : [...prev, perm],
     );
+  };
+
+  const togglePlayItem = (id: string) => {
+    setPlayDone((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem(`ravo_play_checklist_v1:${projectId}`, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const simulateCommonFailure = (kind: 'bad-id' | 'old-sdk' | 'cleartext' | 'legacy-storage') => {
+    if (kind === 'bad-id') setPackageId('Minha App Inválida');
+    if (kind === 'old-sdk') setTargetSdk(33);
+    if (kind === 'cleartext') setBlockCleartext(false);
+    if (kind === 'legacy-storage') {
+      setTargetSdk(35);
+      setPermissions((prev) =>
+        prev.includes('READ_EXTERNAL_STORAGE') ? prev : [...prev, 'READ_EXTERNAL_STORAGE'],
+      );
+    }
+    notify('info', 'Cenário de falha aplicado', 'Toca em "Simular Compilação APK" para ver o diagnóstico.');
   };
 
   const handleRunSimulation = () => {
@@ -236,6 +295,73 @@ export function AndroidApkSimulatorPanel({
     notify('success', 'Workflow GitHub Actions descarregado', 'Coloca em .github/workflows/android-apk.yml');
   };
 
+  const handleDownloadAndroidZip = async () => {
+    setExportingZip(true);
+    try {
+      const parsedCode = Number.parseInt(versionCode, 10);
+      const input = {
+        projectName,
+        packageId,
+        versionName,
+        versionCode: Number.isNaN(parsedCode) ? 1 : parsedCode,
+        minSdk,
+        targetSdk,
+        profile,
+        minifyEnabled,
+        blockCleartext,
+        offlinePwa,
+        permissions,
+        files,
+      };
+      const entries: ZipEntryInput[] = [];
+
+      // Include real project files (exact original bytes from IndexedDB when available)
+      for (const rec of localFiles) {
+        const lower = rec.name.toLowerCase();
+        if (lower === 'capacitor.config.json' || lower === 'android-apk.yml') {
+          continue; // replaced by freshly configured versions below
+        }
+        if (rec.hasBlob) {
+          const blob = await getLocalFileBlob(rec.id);
+          if (blob) {
+            entries.push({ path: rec.name, data: new Uint8Array(await blob.arrayBuffer()) });
+            continue;
+          }
+        }
+        if (rec.extractedText) {
+          entries.push({ path: rec.name, data: rec.extractedText });
+        }
+      }
+
+      entries.push(
+        { path: 'capacitor.config.json', data: buildCapacitorConfigJson(input) },
+        { path: 'android/network_security_config.xml', data: buildNetworkSecurityXml() },
+        { path: '.github/workflows/android-apk.yml', data: buildAndroidWorkflowYaml(input) },
+        { path: 'ANDROID_BUILD_GUIDE.md', data: buildAndroidGuideMarkdown(projectName, packageId.trim() || defaultPackageId(projectName)) },
+      );
+
+      if (activeReport) {
+        entries.push({ path: 'DIAGNOSTICO_APK.md', data: diagnosticReportToMarkdown(activeReport) });
+      }
+
+      const zipBlob = buildZipBlob(entries);
+      triggerBlobDownload(`${safeFileSlug(projectName)}-android-kit.zip`, zipBlob);
+      notify(
+        'success',
+        'Kit Android (.zip) descarregado',
+        `${entries.length} ficheiro(s) incluído(s) com config Capacitor e workflow GitHub Actions.`,
+      );
+    } catch (err) {
+      notify(
+        'error',
+        'Erro ao gerar Kit Android (.zip)',
+        err instanceof Error ? err.message : undefined,
+      );
+    } finally {
+      setExportingZip(false);
+    }
+  };
+
   const handleClearHistory = () => {
     clearApkSimulationHistory(projectId);
     setHistory([]);
@@ -287,6 +413,27 @@ export function AndroidApkSimulatorPanel({
             <strong>Transparência técnica:</strong> esta simulação executa verificações reais no navegador sobre as definições e ficheiros ({files.length} anexado(s)). O binário <code className="font-mono">.apk</code>/<code className="font-mono">.aab</code> real é compilado no GitHub Actions ou no Android Studio.
           </span>
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-slate-300">Testar falha comum:</span>
+          {(
+            [
+              { id: 'bad-id', label: 'Package ID inválido' },
+              { id: 'old-sdk', label: 'SDK antigo (33)' },
+              { id: 'cleartext', label: 'HTTP aberto' },
+              { id: 'legacy-storage', label: 'Permissão obsoleta' },
+            ] as const
+          ).map((sc) => (
+            <button
+              key={sc.id}
+              type="button"
+              onClick={() => simulateCommonFailure(sc.id)}
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-amber-400/50 hover:text-[#E6C26E]"
+            >
+              {sc.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Configuration Grid */}
@@ -311,6 +458,15 @@ export function AndroidApkSimulatorPanel({
             >
               <FileCode2 className="h-3.5 w-3.5" />
               Workflow CI (.yml)
+            </button>
+            <button
+              type="button"
+              disabled={exportingZip}
+              onClick={() => void handleDownloadAndroidZip()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-cyan-700 px-3.5 text-xs font-bold text-white hover:bg-cyan-800 disabled:opacity-60 dark:bg-[#00E5FF] dark:text-[#0B1220] dark:hover:bg-cyan-300"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              {exportingZip ? 'A empacotar...' : 'Kit Android (.zip)'}
             </button>
           </div>
         </div>
@@ -785,6 +941,56 @@ export function AndroidApkSimulatorPanel({
           ) : null}
         </div>
       ) : null}
+
+      {/* Google Play Publication Checklist */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-[#0F1A2E]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Checklist de Publicação — Google Play
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Marca o que já preparaste para não falhar nenhum passo antes de submeter.
+            </p>
+          </div>
+          <span className="tabular-nums font-mono text-xs font-bold text-cyan-700 dark:text-[#00E5FF]">
+            {playDone.length}/{GOOGLE_PLAY_CHECKLIST.length} prontos
+          </span>
+        </div>
+
+        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div
+            className="h-full bg-emerald-500 transition-all duration-300"
+            style={{ width: `${Math.round((playDone.length / GOOGLE_PLAY_CHECKLIST.length) * 100)}%` }}
+          />
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {GOOGLE_PLAY_CHECKLIST.map((item) => {
+            const done = playDone.includes(item.id);
+            return (
+              <label
+                key={item.id}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition ${
+                  done
+                    ? 'border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30'
+                    : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 dark:border-slate-800 dark:bg-[#0B1220]'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={done}
+                  onChange={() => togglePlayItem(item.id)}
+                  className="mt-0.5 h-4 w-4 accent-emerald-500"
+                />
+                <span className={done ? 'line-through opacity-75' : 'text-slate-800 dark:text-slate-200'}>
+                  {item.label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

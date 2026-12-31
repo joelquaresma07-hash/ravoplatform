@@ -15,7 +15,13 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import { apiRequest } from '../lib/api.ts';
-import { addLocalMemory, addLocalTask, createLocalProject } from '../lib/localWorkspace.ts';
+import {
+  addLocalMemory,
+  addLocalTask,
+  createLocalProject,
+  importDeviceFileToLocalProject,
+} from '../lib/localWorkspace.ts';
+import { buildStarterFilesForTemplate } from '../lib/templateStarterFiles.ts';
 import {
   ENVIRONMENT_META,
   ENVIRONMENT_ORDER,
@@ -272,10 +278,30 @@ export function NewProjectModal({ open, onClose, onCreated }: NewProjectModalPro
         });
       }
 
+      const starterFiles = buildStarterFilesForTemplate({
+        templateId: selectedTemplate.id,
+        projectName: finalName,
+        description: finalDesc,
+        target,
+      });
+      if (starterFiles.length > 0) {
+        setCreating(true);
+        try {
+          for (const spec of starterFiles) {
+            const fileObj = new File([spec.content], spec.name, { type: spec.mimeType });
+            await importDeviceFileToLocalProject(user.id, created.id, fileObj);
+          }
+        } finally {
+          setCreating(false);
+        }
+      }
+
       notify(
         'success',
         'Projeto criado neste dispositivo',
-        `"${created.name}" já inclui ${selectedTemplate.starterTasks.length} tarefa(s) inicial(is).`,
+        starterFiles.length > 0
+          ? `"${created.name}" inclui ${starterFiles.length} ficheiro(s) base e ${selectedTemplate.starterTasks.length} tarefa(s).`
+          : `"${created.name}" já inclui ${selectedTemplate.starterTasks.length} tarefa(s) inicial(is).`,
       );
       setName('');
       setDescription('');
